@@ -92,6 +92,23 @@ Tested with the dev app's current scopes (`read_products`, `read_inventory`, `re
 
 Added `read_orders` to `choco-track/shopify.app.toml` only (released as dev app version `chocotrack-3`; the production config is unchanged), re-authorized the CLI, and the store approved it. `ordersCount` and `orders` now return data instead of ACCESS_DENIED, and a query selecting `lineItems`, `retailLocation` and `fulfillments { location, fulfillmentLineItems }` validates. The dev store has **0 orders**, so location attribution is not yet proven. Next: create a few test orders (POS-style and shipped, from different locations, one refunded) by hand in the admin, then confirm which field gives the location per line.
 
+### Update 2026-11-29: attribution proven on three test orders
+
+Test orders #1001-#1003 (draft orders marked paid, no POS), one unit of one variant each. Read with `read_orders` only:
+
+| Field | Result | Use |
+|---|---|---|
+| `lineItems.variant.id` | The real variant id (the SKU was null in this store, so match on variant id, never SKU) | Join to tracked variants |
+| `fulfillments.location.name` | Factory, Market Store, Cafe: the location each unit shipped from | **The location to credit a sale to** |
+| `retailLocation` | Factory on all three (where the draft was made), not where stock left | **Do not use** |
+| `fulfillments.fulfillmentLineItems.quantity` | Units shipped per fulfillment | Units sold, counted when fulfilled |
+| `lineItems.currentQuantity` | 0 on the refunded order (#1003), else the quantity | Quantity net of refunds, but it is per order, not per location |
+| `refunds.refundLineItems` | Quantity, `restockType` (RETURN) and a restock `location` | Subtract returns from that location |
+
+Rules this settles: sales count when **fulfilled**, at the **fulfilling location**; unfulfilled orders do not count yet; refunds subtract at the refund's restock location; cancelled orders (`cancelledAt`) are skipped. `fulfillmentOrders` is **not** usable (needs `read_assigned_fulfillment_orders`), so `fulfillments` is the source. **Not tested:** real POS orders (the dev store has none), partial fulfillments across two locations, and exchanges. `orders` also needs `status` handling: a filter value of `any` is rejected with a warning, so omit it.
+
+Cost note for P4: one page of orders with nested line items per query; add a `created_at` filter for the lookback window and paginate.
+
 ## Phases
 
 | Phase | Work | Done when |
