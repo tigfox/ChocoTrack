@@ -44,7 +44,7 @@ const noop = () => Promise.resolve({ ok: true as const, message: "" });
 
 describe("InventoryTable", () => {
   it("has a column per location and product rows down the left", () => {
-    const html = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} editing={false} alerts onSave={noop} />);
+    const html = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} alerts />);
     expect(html).toContain(">Warehouse</th>");
     expect(html).toContain(">Market Store</th>");
     expect(html).toContain(">Product</th>");
@@ -52,7 +52,7 @@ describe("InventoryTable", () => {
     expect(html).toContain("SKU-mini");
   });
   it("groups variants of one product under its name and shows single-variant products directly", () => {
-    const html = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} editing={false} alerts onSave={noop} />);
+    const html = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} alerts />);
     expect(html).toContain('class="inv-group"');
     expect(html.match(/class="inv-group"/g)).toHaveLength(1); // Rum Caramel only; Haiti has one default variant
     expect(html).toContain(">Mini<");
@@ -60,7 +60,7 @@ describe("InventoryTable", () => {
     expect(html).toContain(">Haiti<");
   });
   it("shows count, target, status badges and what is on the way", () => {
-    const html = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} editing={false} alerts onSave={noop} />);
+    const html = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} alerts />);
     expect(html).toContain("min 100 / max 300");
     expect(html).toContain("min 10 / max 30");
     expect(html).toContain('tone="critical">Low<'); // mini at the market: 4 < 10
@@ -69,7 +69,7 @@ describe("InventoryTable", () => {
     expect(html).toContain("Over max"); // mini at the warehouse: 450 > 300
   });
   it("shows no alert while setup is unfinished: no low or over badges, no red or blue marks, counts and targets stay", () => {
-    const html = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} editing={false} alerts={false} onSave={noop} />);
+    const html = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} alerts={false} />);
     expect(html).not.toContain("Low");
     expect(html).not.toContain("Over max");
     expect(html).not.toContain("inv-cell inv-low");
@@ -78,24 +78,31 @@ describe("InventoryTable", () => {
     expect(html).toContain("+20 incoming");
   });
   it("shows alerts when they are on", () => {
-    const html = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} editing={false} alerts onSave={noop} />);
+    const html = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} alerts />);
     expect(html).toContain("inv-cell inv-low");
   });
   it("shows drafts that are on the way", () => {
-    const html = renderToStaticMarkup(<InventoryTable groups={groups({ mini: { [M]: 8 } })} locations={locations} editing={false} alerts onSave={noop} />);
+    const html = renderToStaticMarkup(<InventoryTable groups={groups({ mini: { [M]: 8 } })} locations={locations} alerts />);
     expect(html).toContain("+8 in draft");
     expect(html).toContain("Low, restock on the way");
   });
-  it("in edit mode shows min and max fields per location and a save button per row", () => {
-    const html = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} editing alerts onSave={noop} />);
+  it("is editable only when given a save handler: min and max fields per location and a save button per row", () => {
+    const html = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} alerts onSave={noop} />);
     expect(html).toContain('label="Market Store minimum"');
     expect(html).toContain('label="Market Store maximum"');
     expect(html).toContain("Save</s-button>");
     expect(html).toContain("4 available");
   });
+  it("is read-only without a save handler: no fields, no Save, no Untracked switch", () => {
+    const html = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} alerts />);
+    expect(html).not.toContain("<s-number-field");
+    expect(html).not.toContain("Save</s-button>");
+    expect(html).not.toContain('label="Untracked"');
+    expect(html).toContain("min 10 / max 30");
+  });
   it("only has columns for the locations it is given", () => {
     const only = buildReportGroups({ products, levels, pending: {}, locationIds: [W], filters: { search: "", lowOnly: false, showUntargeted: false } }).groups;
-    const html = renderToStaticMarkup(<InventoryTable groups={only} locations={[locations[0] as (typeof locations)[number]]} editing={false} alerts onSave={noop} />);
+    const html = renderToStaticMarkup(<InventoryTable groups={only} locations={[locations[0] as (typeof locations)[number]]} alerts />);
     expect(html).toContain(">Warehouse</th>");
     expect(html).not.toContain("Market Store");
   });
@@ -106,13 +113,13 @@ describe("InventoryTable untracked switch", () => {
   const rows = (list: ReportProduct[], showUntracked: boolean) =>
     buildReportGroups({ products: list, levels, pending: {}, locationIds: [W, M], filters: { search: "", lowOnly: false, showUntargeted: false, showUntracked } }).groups;
   it("puts an Untracked checkbox on every variant row, checked for an untracked one", () => {
-    const html = renderToStaticMarkup(<InventoryTable groups={rows([off], true)} locations={locations} editing={false} alerts onSave={noop} onUntracked={noop} />);
+    const html = renderToStaticMarkup(<InventoryTable groups={rows([off], true)} locations={locations} alerts onSave={noop} onUntracked={noop} />);
     expect(html.match(/label="Untracked"/g)).toHaveLength(2); // Mini (switched off, shown on request) and Full
     expect(html.match(/<s-checkbox[^>]*label="Untracked"[^>]*checked/g)).toHaveLength(1); // only Mini is checked
     expect(html).toContain("opacity");
   });
   it("leaves it unchecked for a tracked variant", () => {
-    const html = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} editing={false} alerts onSave={noop} onUntracked={noop} />);
+    const html = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} alerts onSave={noop} onUntracked={noop} />);
     expect(html).toContain('label="Untracked"');
     expect(html).not.toMatch(/<s-checkbox[^>]*label="Untracked"[^>]*checked/);
   });
@@ -263,7 +270,7 @@ vi.mock("../hooks/useSettingsAction", () => ({ useSettingsAction: () => ({ busy:
 describe("KitSettingsView", () => {
   const kit = (id: string, title: string, kitSize: number) => ({ id, title, sku: `S${kitSize}`, kitSize, inventoryItemId: `i${id}`, productId: "p", price: "1.00" }) as never;
   const workspace = { locations, collections: [], kits: [kit("a", "Sampler 6", 6), kit("b", "Sampler 8", 8)], stock: {} };
-  const html = renderToStaticMarkup(<KitSettingsView workspace={workspace} sourceIds={[]} packSizes={{ defaultSize: 1, groups: [] }} predictive={DEFAULT_PREDICTIVE} labels={{}} />);
+  const html = renderToStaticMarkup(<KitSettingsView workspace={workspace} sourceIds={[]} packSizes={{ defaultSize: 1, groups: [] }} predictive={DEFAULT_PREDICTIVE} labels={{}} tracked={{ products: [], levels: {} }} />);
   it("folds every kit behind one closed Sampler Kits section", () => {
     expect(html).toContain(">Sampler Kits</summary>");
     expect(html.match(/>Sampler Kits<\/summary>/g)).toHaveLength(1);
@@ -283,12 +290,12 @@ describe("KitSettingsView", () => {
   it("puts transfer sources, pack sizes, Predictive Inventory and the reset card together under one Inventory heading", () => {
     const at = (text: string) => html.indexOf(text);
     expect(at("<s-heading>Inventory</s-heading>")).toBeGreaterThan(at(">Sampler Kits</summary>"));
-    const order = ["<s-heading>Inventory</s-heading>", ">Transfer sources</summary>", ">Pack Size</summary>", ">Predictive Inventory</summary>", ">Setup guide and reset</summary>"].map(at);
+    const order = ["<s-heading>Inventory</s-heading>", ">Tracked products</summary>", ">Transfer sources</summary>", ">Pack Size</summary>", ">Predictive Inventory</summary>", ">Setup guide and reset</summary>"].map(at);
     expect(order.every((n) => n > -1)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
   it("opens the section with a warning when there are no kits, so the button is in reach", () => {
-    const empty = renderToStaticMarkup(<KitSettingsView workspace={{ ...workspace, kits: [] }} sourceIds={[]} packSizes={{ defaultSize: 1, groups: [] }} predictive={DEFAULT_PREDICTIVE} labels={{}} />);
+    const empty = renderToStaticMarkup(<KitSettingsView workspace={{ ...workspace, kits: [] }} sourceIds={[]} packSizes={{ defaultSize: 1, groups: [] }} predictive={DEFAULT_PREDICTIVE} labels={{}} tracked={{ products: [], levels: {} }} />);
     expect(empty).toMatch(/<details[^>]* open/);
     expect(empty).toContain("No kits yet");
     expect(empty).toContain(">Create a new kit</s-button>");

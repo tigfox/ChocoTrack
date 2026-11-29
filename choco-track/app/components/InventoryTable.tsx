@@ -24,16 +24,15 @@ interface Props {
   readonly groups: readonly ReportGroup[];
   /** The columns: visible locations only. */
   readonly locations: readonly Location[];
-  readonly editing: boolean;
   /** False while setup is unfinished: no low or over marks on any cell. */
   readonly alerts: boolean;
-  readonly onSave: (variant: ReportVariant, targets: Targets) => Promise<InventoryResponse>;
-  readonly onDirty?: (variantId: string, dirty: boolean) => void;
+  /** Without it the table is read-only (the Inventory page); with it every row is editable (Settings). */
+  readonly onSave?: (variant: ReportVariant, targets: Targets) => Promise<InventoryResponse>;
   readonly onUntracked?: (variant: ReportVariant, untracked: boolean) => Promise<InventoryResponse>;
 }
 
 /** Tracked variants down the left, one column per stock location. The left column stays put while scrolling across. */
-export function InventoryTable({ groups, locations, editing, alerts, onSave, onDirty, onUntracked }: Props) {
+export function InventoryTable({ groups, locations, alerts, onSave, onUntracked }: Props) {
   return (
     <div className="inv-scroll">
       <style>{CSS}</style>
@@ -63,10 +62,9 @@ export function InventoryTable({ groups, locations, editing, alerts, onSave, onD
                     productTitle={g.productTitle}
                     showProduct={!grouped}
                     locations={locations}
-                    editing={editing}
+                    editing={onSave !== undefined}
                     alerts={alerts}
-                    onSave={(targets) => onSave(row.variant, targets)}
-                    {...(onDirty ? { onDirty } : {})}
+                    onSave={(targets) => (onSave ? onSave(row.variant, targets) : Promise.resolve({ ok: false as const, message: 'This table is read-only.' }))}
                     {...(onUntracked ? { onUntracked: (untracked: boolean) => onUntracked(row.variant, untracked) } : {})}
                   />
                 ))}

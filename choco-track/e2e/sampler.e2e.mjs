@@ -439,44 +439,26 @@ describe('Settings: Predictive Inventory', () => {
   });
 });
 
-describe('Inventory: unsaved edits', () => {
-  // Needs at least one tracked product (flag one with Add products); nothing here is saved, so stock and targets are untouched.
-  it('warns before "Done editing" drops unsaved rows; Keep editing keeps them, Discard drops them', async () => {
+describe('Inventory page is for looking', () => {
+  it('has no Add products, Edit targets, Untracked switch or target fields, and keeps search and the location choices', async () => {
     await open('inventory');
-    await app().locator('s-checkbox[label^="Show variants without targets"]').evaluate((el) => {
-      el.checked = true;
-      el.dispatchEvent(new Event('change', { bubbles: true }));
-    });
-    await app().locator('s-button', { hasText: 'Edit targets' }).first().evaluate((el) => el.click());
-    const min = app().locator('s-number-field[label$="minimum"]').first();
-    await min.waitFor({ state: 'attached', timeout: 20_000 });
-    assert.match(await text(), /Each row saves on its own/);
-    await setValue(min, '1');
-    await setValue(app().locator('s-number-field[label$="maximum"]').first(), '2');
-
-    const done = () => app().locator('s-button', { hasText: 'Done editing' }).first().evaluate((el) => el.click());
-    await done();
-    await app().waitForFunction(() => /1 row has changes you haven't saved/.test(document.body.innerText), null, { timeout: 15_000 });
-
-    await app().locator('s-button', { hasText: 'Keep editing' }).first().evaluate((el) => el.click());
-    await app().waitForFunction(() => !/changes you haven't saved/.test(document.body.innerText), null, { timeout: 15_000 });
-    assert.equal(await min.evaluate((el) => el.value), '1', 'the typed value is still there');
-
-    await done();
-    await app().waitForFunction(() => /changes you haven't saved/.test(document.body.innerText), null, { timeout: 15_000 });
-    await app().locator('s-button', { hasText: 'Discard changes' }).first().evaluate((el) => el.click());
-    await app().waitForFunction(() => [...document.querySelectorAll('s-button')].some((b) => b.textContent.trim() === 'Edit targets'), null, { timeout: 15_000 });
-    assert.doesNotMatch(await text(), /Saved targets/);
+    const t = await text();
+    for (const word of ['Add products', 'Edit targets', 'Done editing', 'Show untracked', 'Show variants without targets']) assert.doesNotMatch(t, new RegExp(word));
+    assert.equal(await app().locator('s-checkbox[label="Untracked"]').count(), 0);
+    assert.equal(await app().locator('s-number-field[label$="minimum"]').count(), 0);
+    assert.ok(await app().locator('s-search-field').count(), 'the search is still there');
+    assert.match(await text(), /Locations/);
   });
 });
 
-describe('Inventory: Add products', () => {
+describe('Settings: Tracked products', () => {
+  const openCard = () => app().locator('summary', { hasText: 'Tracked products' }).evaluate((el) => (el.parentElement.open = true));
   const trackButtons = () =>
     app().evaluate(() => [...document.querySelectorAll('#add-products-modal s-button')].filter((b) => /^(Track|Stop tracking)$/.test(b.textContent.trim())).length);
 
   it('lists products from every category by title, and Show more reaches the rest', async () => {
-    await open('inventory');
-    // Polaris reports header actions as hidden to Playwright, so click through the DOM.
+    await open('settings');
+    await openCard();
     await app().locator('s-button', { hasText: 'Add products' }).first().evaluate((el) => el.click());
     await app().waitForFunction(() => /100% Cacao/.test(document.querySelector('#add-products-modal')?.textContent ?? ''), null, { timeout: 30_000 });
     const first = await trackButtons();
@@ -486,6 +468,15 @@ describe('Inventory: Add products', () => {
     await app().locator('#add-products-modal s-button', { hasText: 'Show more' }).first().evaluate((el) => el.click());
     await app().waitForFunction(() => document.querySelectorAll('#add-products-modal s-button').length > 52, null, { timeout: 30_000 });
     assert.ok((await trackButtons()) > first, 'Show more adds products');
+  });
+
+  it('edits targets in place, with an Untracked switch on every variant', async () => {
+    await open('settings');
+    await openCard();
+    await app().locator('s-number-field[label$="minimum"]').first().waitFor({ state: 'attached', timeout: 20_000 });
+    assert.match(await text(), /Each row saves on its own/);
+    assert.ok((await app().locator('s-checkbox[label="Untracked"]').count()) > 0, 'there is a variant to switch off');
+    assert.ok((await app().locator('s-button', { hasText: /^Save$/ }).count()) > 0, 'each row has its own Save');
   });
 });
 
@@ -508,55 +499,37 @@ describe('Settings: use an existing product as a kit', () => {
   });
 });
 
-describe('Inventory: untracked variants', () => {
+describe('Settings: untracked variants', () => {
   // Needs at least one tracked product. Switches one variant off and back on, so nothing is left changed.
-  it('switching a variant off hides it and counts it; it can be shown and switched back on', async () => {
-    await open('inventory');
-    await app().locator('s-checkbox[label^="Show variants without targets"]').evaluate((el) => {
-      el.checked = true;
-      el.dispatchEvent(new Event('change', { bubbles: true }));
-    });
-    const boxes = () => app().locator('s-checkbox[label="Untracked"]');
-    await boxes().first().waitFor({ state: 'attached', timeout: 20_000 });
-    const before = await boxes().count();
-    assert.ok(before > 0, 'there is a variant to switch off');
-    try {
-      await boxes().first().evaluate((el) => {
-        el.checked = true;
-        el.dispatchEvent(new Event('change', { bubbles: true }));
-      });
-      await app().waitForFunction((n) => document.querySelectorAll('s-checkbox[label="Untracked"]').length === n - 1, before, { timeout: 20_000 });
-      const filterLabel = () => app().locator('s-checkbox[label^="Show untracked variants"]').getAttribute('label'); // the count is in the label, not the page text
-      assert.equal(await filterLabel(), 'Show untracked variants (1)');
+  const openCard = () => app().locator('summary', { hasText: 'Tracked products' }).evaluate((el) => (el.parentElement.open = true));
+  const boxes = () => app().locator('s-checkbox[label="Untracked"]');
+  const flip = (checked) =>
+    app().evaluate((on) => {
+      const box = [...document.querySelectorAll('s-checkbox[label="Untracked"]')].find((c) => c.checked !== on);
+      box.checked = on;
+      box.dispatchEvent(new Event('change', { bubbles: true }));
+    }, checked);
+  const checkedCount = () => app().evaluate(() => [...document.querySelectorAll('s-checkbox[label="Untracked"]')].filter((c) => c.checked).length);
 
-      await app().locator('s-checkbox[label^="Show untracked variants"]').evaluate((el) => {
-        el.checked = true;
-        el.dispatchEvent(new Event('change', { bubbles: true }));
-      });
-      await app().waitForFunction((n) => document.querySelectorAll('s-checkbox[label="Untracked"]').length === n, before, { timeout: 20_000 });
-      await app().evaluate(() => {
-        const off = [...document.querySelectorAll('s-checkbox[label="Untracked"]')].find((c) => c.checked);
-        off.checked = false;
-        off.dispatchEvent(new Event('change', { bubbles: true }));
-      });
-      await app().waitForFunction(() => document.querySelector('s-checkbox[label^="Show untracked variants"]')?.getAttribute('label') === 'Show untracked variants (0)', null, { timeout: 20_000 });
+  it('switching a variant off keeps it on this page, dimmed, and it can be switched back on', async () => {
+    await open('settings');
+    await openCard();
+    await boxes().first().waitFor({ state: 'attached', timeout: 20_000 });
+    const before = await checkedCount();
+    try {
+      await flip(true);
+      await app().waitForFunction((n) => [...document.querySelectorAll('s-checkbox[label="Untracked"]')].filter((c) => c.checked).length === n + 1, before, { timeout: 20_000 });
+      await flip(false);
+      await app().waitForFunction((n) => [...document.querySelectorAll('s-checkbox[label="Untracked"]')].filter((c) => c.checked).length === n, before, { timeout: 20_000 });
     } finally {
-      // Whatever happened, leave nothing switched off.
-      await open('inventory');
-      await app().locator('s-checkbox[label^="Show untracked variants"]').evaluate((el) => {
-        el.checked = true;
-        el.dispatchEvent(new Event('change', { bubbles: true }));
-      });
+      // Whatever happened, leave nothing switched off that was not before.
+      await open('settings');
+      await openCard();
       await page.waitForTimeout(1_000);
-      await app().evaluate(() => {
-        for (const c of document.querySelectorAll('s-checkbox[label="Untracked"]')) {
-          if (c.checked) {
-            c.checked = false;
-            c.dispatchEvent(new Event('change', { bubbles: true }));
-          }
-        }
-      });
-      await page.waitForTimeout(1_500);
+      while ((await checkedCount()) > before) {
+        await flip(false);
+        await page.waitForTimeout(1_500);
+      }
     }
   });
 });

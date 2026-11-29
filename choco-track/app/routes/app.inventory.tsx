@@ -6,7 +6,6 @@ import { shopHandle } from "../lib/transferLinks";
 import { ensureSetupState } from "../lib/ensureSetup";
 import { logError } from "../lib/logError";
 import { fromAdmin } from "../shopify/client";
-import { listCollections } from "../shopify/catalog";
 import { friendlyMessage } from "../shopify/errors";
 import { loadInventoryReport } from "../shopify/trackedCatalog";
 import { authenticate } from "../shopify.server";
@@ -17,19 +16,19 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const handle = shopHandle(session.shop);
   const client = fromAdmin(admin);
   try {
-    const [report, collections] = await Promise.all([loadInventoryReport(client), listCollections(client)]);
+    const report = await loadInventoryReport(client);
     // A store with no saved setup state is judged once and written down, so the page never infers it again mid-session.
     const setup = await ensureSetupState(client, report);
-    return { report: { ...report, setup }, collections, error: undefined, shopHandle: handle };
+    return { report: { ...report, setup }, error: undefined, shopHandle: handle };
   } catch (err) {
     logError("inventory report failed", err);
-    return { report: undefined, collections: [], error: friendlyMessage(err), shopHandle: handle };
+    return { report: undefined, error: friendlyMessage(err), shopHandle: handle };
   }
 };
 
 export default function Inventory() {
-  const { report, collections, error, shopHandle: handle } = useLoaderData<typeof loader>();
-  return <InventoryView report={report} collections={collections} error={error} shopHandle={handle} />;
+  const { report, error, shopHandle: handle } = useLoaderData<typeof loader>();
+  return <InventoryView report={report} error={error} shopHandle={handle} />;
 }
 
 export const headers: HeadersFunction = (headersArgs) => boundary.headers(headersArgs);

@@ -30,7 +30,7 @@ const report = (over: Partial<InventoryReport> = {}): InventoryReport => ({
   ...over,
 });
 const state = (over: Partial<SetupState> = {}): SetupState => ({ completed: false, transfersSkipped: false, guideDismissed: false, ...over });
-const render = (r: InventoryReport) => renderToStaticMarkup(<InventoryView report={r} collections={[]} error={undefined} />);
+const render = (r: InventoryReport) => renderToStaticMarkup(<InventoryView report={r} error={undefined} />);
 
 describe("Inventory homepage on a new install", () => {
   const html = render(report({ products: [], levels: {}, setup: state() }));
@@ -48,6 +48,48 @@ describe("Inventory homepage on a new install", () => {
   });
   it("is the same when nothing was ever saved and nothing is monitored", () => {
     expect(render(report({ products: [], levels: {} }))).toContain('heading="Setup guide"');
+  });
+});
+
+describe("Inventory homepage is for looking, not editing", () => {
+  const html = render(report({ setup: state({ completed: true }) }));
+  it("has no Add products, Edit targets, Untracked switch or target fields; it points to Settings instead", () => {
+    for (const text of ["Add products", "Edit targets", "Done editing", 'label="Untracked"', "<s-number-field", "Show variants without targets", "Show untracked"]) {
+      expect(html).not.toContain(text);
+    }
+    expect(html).toContain("min 10 / max 30");
+    expect(html).toContain("Product, variant or SKU");
+    expect(html).toContain("Warehouse");
+  });
+  it("lists only variants that have targets and are tracked", () => {
+    const rows = report({
+      setup: state({ completed: true }),
+      products: [
+        {
+          id: "p2", title: "Mixed", truncated: false,
+          variants: [
+            { id: "a", productId: "p2", productTitle: "Mixed", title: "WithTargets", sku: "A", inventoryItemId: "ia", digest: null, targets: LOW_TARGETS },
+            { id: "b", productId: "p2", productTitle: "Mixed", title: "NoTargets", sku: "B", inventoryItemId: "ib", digest: null, targets: {} },
+            { id: "c", productId: "p2", productTitle: "Mixed", title: "SwitchedOff", sku: "C", inventoryItemId: "ic", digest: null, targets: LOW_TARGETS, untracked: true },
+          ],
+        },
+      ],
+      levels: {},
+    });
+    const out = render(rows);
+    expect(out).toContain("WithTargets");
+    expect(out).not.toContain("NoTargets</");
+    expect(out).not.toContain("SwitchedOff");
+  });
+  it("links the no-targets banner to Settings", () => {
+    const out = render(report({ setup: state({ completed: true }), products: [product({})] }));
+    expect(out).toContain("has no targets yet");
+    expect(out).toMatch(/<s-button[^>]*href="\/app\/settings"[^>]*>Set targets/);
+  });
+  it("sends an empty store to Settings to choose products", () => {
+    const out = render(report({ setup: state({ completed: true }), products: [], levels: {} }));
+    expect(out).toContain("Nothing is tracked yet");
+    expect(out).toMatch(/href="\/app\/settings"[^>]*>Choose products in Settings/);
   });
 });
 

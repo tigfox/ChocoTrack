@@ -8,19 +8,21 @@ import { LinkKitModal } from "./LinkKitModal";
 import type { PackSizes } from "../domain/packSizes";
 import type { VariantLabel } from "../shopify/variantLabels";
 import type { PredictiveSettings } from "../domain/predictive";
-import { InventorySettings } from "./InventorySettings";
+import { InventorySettings, type TrackedProps } from "./InventorySettings";
 
 interface Props {
   readonly workspace: Workspace;
   readonly sourceIds: readonly string[];
   readonly packSizes: PackSizes;
   readonly predictive: PredictiveSettings;
+  /** The tracked products and their stock, for the Tracked products card. */
+  readonly tracked: TrackedProps;
   readonly labels: Readonly<Record<string, VariantLabel>>;
   /** Reloads the saved settings after a reset (the route supplies it). */
   readonly onSettingsReset?: () => Promise<void> | void;
 }
 
-export function KitSettingsView({ workspace, sourceIds, packSizes, predictive, labels, onSettingsReset }: Props) {
+export function KitSettingsView({ workspace, sourceIds, packSizes, predictive, labels, tracked, onSettingsReset }: Props) {
   // The source and pack size cards keep their own edits, so they start again from the cleared settings after a reset.
   const [settingsVersion, setSettingsVersion] = useState(0);
   const settingsReset = async () => {
@@ -78,6 +80,7 @@ export function KitSettingsView({ workspace, sourceIds, packSizes, predictive, l
           sourceIds={sourceIds}
           packSizes={packSizes}
           predictive={predictive}
+          tracked={tracked}
           labels={labels}
           version={settingsVersion}
           onReset={settingsReset}

@@ -197,6 +197,15 @@ Plan, decisions and the data spike: [`predictive_inventory.md`](predictive_inven
 - **Dev store note:** variants are judged by their Shopify creation date, so the dev store's imported products (2026-11-24) get no forecast until they are old enough for the minimum history (from 2026-12-01 with a minimum of 1 week).
 - **Release:** `read_orders` is in `shopify.app.toml` (dev app) only. Production's config gets it at release, after testing; the store then approves the permission. Until then production shows the "could not read sales" note if someone turns the switch on.
 
+### Change 6: Inventory page for looking, Settings for editing (built 2026-11-29, waiting for review and human testing)
+
+How the store views restocks: the home page is for reading, the Settings page is for changing what is tracked.
+
+- **Inventory (home):** the tracked variants with search, the location checkboxes (columns), Low only, Suggest transfers and Refresh. It is read-only: no Add products, no Edit targets, no Untracked switch, no min/max fields, and no "show variants without targets / untracked" checkboxes. It lists only variants that are tracked and have targets.
+- **Settings > Inventory > Tracked products** (new first card): Add products, a search, and every variant of every tracked product with min/max fields per location, a Save per row, and the **Untracked** switch (shown only here). It also lists variants with no targets and untracked variants (dimmed), so they can be fixed or switched back on. Each row saves on its own; there is no "Done editing" prompt any more.
+- **Pointers to Settings:** the setup guide's product and target steps, the "no targets yet" banner and the empty state all link to Settings.
+- **Removed:** the unsaved-rows prompt (`unsavedRows`), the home page's `collections` read, and the `showUntargeted`/`showUntracked` state there.
+
 ### Settings page layout
 
 Every section on Settings is folded behind a disclosure triangle and starts closed: **Sampler Kits** (all kits together, one triangle), **Transfer sources** and **Pack Size**. Kit size is now a typed number (1 to 48) on each kit and in Create kit (`CollapsibleSection`, built on the browser's details/summary because Polaris has no accordion). Contents stay loaded while folded, so unsaved edits survive. Checklist: open and close each card; edit a field, fold the card, reopen it and the edit is still there.
