@@ -197,3 +197,14 @@ Worked example (pack 12, min 10, max 30, sells 20 a week, today is Tuesday so `d
 - A forecast from 4 weeks of sales misses promotions and seasonality; the safety factor is the only lever.
 - Time zone mistakes would shift the deadline by a day near midnight; covered by tests in R1.
 - Items that sell faster than one pack over the maximum can cover in a week will still show "below the minimum on Friday"; that is the intended signal that max or pack size is too small.
+
+## Known limitations (accepted 2026-11-29)
+
+These are deliberate and are repeated in `inventory_tracker.md` (Change 5) so the store team knows them.
+
+- **Window edge.** Sales are found by the order's *creation* date but counted when a fulfillment *ships*. An order created before the lookback window and shipped inside it is not counted; an order created inside it and not yet shipped is not counted yet. Accepted: at a four-week lookback the effect is small and it errs low.
+- **Long orders are cut.** Each fulfillment and each refund is read up to **50 line items**; any lines beyond 50 on a single fulfillment or refund are **silently left out** (there is no warning on screen), so a very large order undercounts those variants. Ordinary retail orders are far below this; a wholesale-style order of more than 50 different variants in one shipment is the case to watch. To lift it, page the nested line lists or raise the limit (the query cost rises with it).
+- **Order limit.** At most 1,000 orders per read (40 pages of 25). Newest first, so the oldest part of the window is what is dropped, and the Suggest transfers screen says so.
+- **Even sales across the week.** No weekday pattern: weekends, which are busier in retail, are not weighted yet.
+- **Orders only go back about 60 days** with `read_orders`, which is why the lookback is capped at 8 weeks.
+- **Create-time re-read.** Creating drafts reads sales again on the server, so the drafts can differ from the list that was shown if orders arrived in between (the answer says so if sales could not be read).
