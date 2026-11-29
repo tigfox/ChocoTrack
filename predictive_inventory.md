@@ -72,6 +72,22 @@ Facts to settle and record in this file:
 
 Outcome: a short "Spike result" section here, and either a go (route 1 or 2) or a stop for a new decision on snapshots.
 
+## Spike result (2026-11-29, dev store `creeklakeconfections`, API read-only)
+
+Tested with the dev app's current scopes (`read_products`, `read_inventory`, `read_locations`, `read_publications` and their writes):
+
+| Probe | Result |
+|---|---|
+| `orders`, `ordersCount` | **ACCESS_DENIED**, needs `read_orders` |
+| `fulfillmentOrders` | **ACCESS_DENIED**, needs `read_assigned_fulfillment_orders` or `read_merchant_managed_fulfillment_orders` |
+| `shopifyqlQuery` (sales by week) | **ACCESS_DENIED**, needs `read_reports` **and** Level 2 protected customer data approval, which is the heaviest route |
+| `inventoryLevel.quantities` (names `available`, `on_hand`, `committed`, `incoming`, `reserved`, `damaged`, `quality_control`, `safety_stock`) | Works, but each is a **current value** with an `updatedAt`, not a history. `committed` is units on currently open orders, not units sold last week |
+| Inventory history in the schema | `InventoryAdjustmentGroup` / `InventoryChange` (delta, `quantityAfterChange`, reason) exist, but only come back from **inventory mutations**. No root query lists past adjustments; `inventoryItem.inventoryHistoryUrl` is just a link to the admin page |
+
+**Conclusion: the inventory endpoints alone cannot give units sold per week.** The data lives in orders. The least heavy route is **`read_orders`** (no protected-customer-data approval is needed just to read line items and fulfillment locations, and we would not request customer fields). Its 60-day window covers the 8-week lookback cap. The alternative, our own snapshots, still fails the "no database, history from day one" goals.
+
+**Needs your decision:** add `read_orders` to the app scopes (dev app first; production only after tested and reviewed, and the merchant re-approves the scope). Next step once decided: add the scope to the dev app, prove an orders query returns line items with their fulfillment location against real or created test orders, then settle the attribution rules listed above.
+
 ## Phases
 
 | Phase | Work | Done when |
