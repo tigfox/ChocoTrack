@@ -88,6 +88,10 @@ Tested with the dev app's current scopes (`read_products`, `read_inventory`, `re
 
 **Needs your decision:** add `read_orders` to the app scopes (dev app first; production only after tested and reviewed, and the merchant re-approves the scope). Next step once decided: add the scope to the dev app, prove an orders query returns line items with their fulfillment location against real or created test orders, then settle the attribution rules listed above.
 
+### Update 2026-11-29: `read_orders` on the dev app
+
+Added `read_orders` to `choco-track/shopify.app.toml` only (released as dev app version `chocotrack-3`; the production config is unchanged), re-authorized the CLI, and the store approved it. `ordersCount` and `orders` now return data instead of ACCESS_DENIED, and a query selecting `lineItems`, `retailLocation` and `fulfillments { location, fulfillmentLineItems }` validates. The dev store has **0 orders**, so location attribution is not yet proven. Next: create a few test orders (POS-style and shipped, from different locations, one refunded) by hand in the admin, then confirm which field gives the location per line.
+
 ## Phases
 
 | Phase | Work | Done when |
