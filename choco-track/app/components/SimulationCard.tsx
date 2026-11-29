@@ -53,8 +53,14 @@ export function SimulationCard({ tracked, onOpen, simulation }: Props) {
           fast seller is included, a few days earlier more are. Nothing is ever sent more than one pack above the maximum.
         </s-paragraph>
         {message && <s-banner tone={message.ok ? "success" : "critical"}>{message.text}</s-banner>}
-        <s-checkbox label="Simulate sales" checked={draft.enabled} onChange={(e) => setDraft((d) => ({ ...d, enabled: fieldChecked(e) }))} />
-        <s-select label="Rate for products without their own" value={String(draft.defaultRate)} onInput={(e) => setDraft((d) => ({ ...d, defaultRate: Number(fieldValue(e)) }))}>
+        <s-checkbox label="Simulate sales" checked={draft.enabled} onChange={(e) => {
+          const enabled = fieldChecked(e); // read now: the event is gone by the time React runs the updater
+          setDraft((d) => ({ ...d, enabled }));
+        }} />
+        <s-select label="Rate for products without their own" value={String(draft.defaultRate)} onInput={(e) => {
+          const rate = Number(fieldValue(e));
+          setDraft((d) => ({ ...d, defaultRate: rate }));
+        }}>
           {RATE_VALUES.map((r) => (
             <s-option key={r} value={String(r)}>{rateLabel(r)}</s-option>
           ))}
@@ -64,7 +70,10 @@ export function SimulationCard({ tracked, onOpen, simulation }: Props) {
         {tracked.status === "ready" && products.length === 0 && <s-text color="subdued">No tracked products yet.</s-text>}
         <s-grid gridTemplateColumns="repeat(auto-fit, minmax(240px, 1fr))" gap="base">
           {products.map((p) => (
-            <s-select key={p.id} label={p.title} value={rateOptionValue(draft.rates[p.id])} onInput={(e) => setDraft((d) => ({ ...d, rates: withRate(d.rates, p.id, fieldValue(e)) }))}>
+            <s-select key={p.id} label={p.title} value={rateOptionValue(draft.rates[p.id])} onInput={(e) => {
+              const choice = fieldValue(e);
+              setDraft((d) => ({ ...d, rates: withRate(d.rates, p.id, choice) }));
+            }}>
               <s-option value={USE_DEFAULT}>{`Default (${draft.defaultRate}%)`}</s-option>
               {RATE_VALUES.map((r) => (
                 <s-option key={r} value={String(r)}>{rateLabel(r)}</s-option>

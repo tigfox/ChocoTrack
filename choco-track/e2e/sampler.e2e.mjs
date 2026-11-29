@@ -471,12 +471,21 @@ describe('Settings: Tracked products', () => {
   });
 
   it('does not read the tracked products until the card is opened', async () => {
-    await open('settings');
-    assert.equal(await app().locator('s-number-field[label$="minimum"]').count(), 0, 'no target fields yet');
-    assert.match(await text(), /Loading the tracked products/);
-    await openCard();
-    await app().locator('s-number-field[label$="minimum"]').first().waitFor({ state: 'attached', timeout: 30_000 });
-    assert.doesNotMatch(await text(), /Loading the tracked products/);
+    const reads = [];
+    // The body is not always visible to Playwright, and loading Settings sends no other write to this endpoint, so count its POSTs.
+    const onRequest = (r) => r.method() === 'POST' && /\/app\/api\/inventory/.test(r.url()) && reads.push(r.url());
+    page.on('request', onRequest);
+    try {
+      await open('settings');
+      await page.waitForTimeout(1_500);
+      assert.equal(await app().locator('s-number-field[label$="minimum"]').count(), 0, 'no target fields yet');
+      assert.equal(reads.length, 0, 'the page load did not ask for the tracked products');
+      await openCard();
+      await app().locator('s-number-field[label$="minimum"]').first().waitFor({ state: 'attached', timeout: 30_000 });
+      assert.equal(reads.length, 1, 'opening the card asked once');
+    } finally {
+      page.off('request', onRequest);
+    }
   });
 
   it('edits targets in place, with an Untracked switch on every variant', async () => {

@@ -58,11 +58,17 @@ export function PredictiveCard({ locations, sourceIds, predictive }: Props) {
               key={l.id}
               label={l.name}
               checked={draft.enabledLocationIds.includes(l.id)}
-              onChange={(e) => setDraft((d) => ({ ...d, enabledLocationIds: setLocation(d.enabledLocationIds, l.id, fieldChecked(e)) }))}
+              onChange={(e) => {
+                const on = fieldChecked(e); // read now: the event is gone by the time React runs the updater
+                setDraft((d) => ({ ...d, enabledLocationIds: setLocation(d.enabledLocationIds, l.id, on) }));
+              }}
             />
           ))}
         </s-stack>
-        <s-select label="Restock day" details="The day every location should be stocked by. On that day itself, plans are for the next one." value={draft.restockDay} onInput={(e) => setDraft((d) => ({ ...d, restockDay: fieldValue(e) }))}>
+        <s-select label="Restock day" details="The day every location should be stocked by. On that day itself, plans are for the next one." value={draft.restockDay} onInput={(e) => {
+          const day = fieldValue(e);
+          setDraft((d) => ({ ...d, restockDay: day }));
+        }}>
           {WEEKDAYS.map((name, i) => (
             <s-option key={name} value={String(i)}>{name}</s-option>
           ))}
@@ -77,7 +83,10 @@ export function PredictiveCard({ locations, sourceIds, predictive }: Props) {
               {...(f.max !== undefined ? { max: f.max } : {})}
               step={f.step}
               value={draft[f.key]}
-              onInput={(e) => setDraft((d) => ({ ...d, [f.key]: fieldValue(e) }))}
+              onInput={(e) => {
+                const value = fieldValue(e);
+                setDraft((d) => ({ ...d, [f.key]: value }));
+              }}
             />
           ))}
         </s-grid>
