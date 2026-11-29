@@ -1,0 +1,73 @@
+import { useState } from "react";
+import type { SimulationSettings } from "../domain/simulation";
+import { postInventory } from "../lib/postInventory";
+import { rateLabel, rateOptionValue, RATE_VALUES, ratesFor, simulationChanged, USE_DEFAULT, withRate } from "../lib/simulationForm";
+import { fieldChecked, fieldValue } from "../wc";
+import { CollapsibleSection } from "./CollapsibleSection";
+
+interface Props {
+  /** The tracked products, one rate select each. */
+  readonly products: ReadonlyArray<{ readonly id: string; readonly title: string }>;
+  readonly simulation: SimulationSettings;
+}
+
+/**
+ * Dev app only (the route does not render it elsewhere, and the server refuses to save without it). Replaces real order
+ * history with made-up weekly sales so the Predictive Inventory screens can be tried without sales. Nothing is written to orders.
+ */
+export function SimulationCard({ products, simulation }: Props) {
+  const [draft, setDraft] = useState<SimulationSettings>(simulation);
+  const [saved, setSaved] = useState<SimulationSettings>(simulation);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | undefined>();
+  const changed = simulationChanged(draft, saved);
+
+  const save = async () => {
+    setBusy(true);
+    setMessage(undefined);
+    const toSave = { ...draft, rates: ratesFor(draft.rates, products.map((p) => p.id)) };
+    const result = await postInventory({ intent: "saveSimulation", ...toSave });
+    setBusy(false);
+    setMessage({ ok: result.ok, text: result.message });
+    if (result.ok) {
+      setDraft(toSave);
+      setSaved(toSave);
+    }
+  };
+
+  return (
+    <CollapsibleSection heading="Simulate sales (dev app only)">
+      <s-stack gap="base">
+        <s-banner tone="warning" heading="Not real sales">
+          While this is on, Predictive Inventory ignores real orders and uses the rates below. It never appears in the production app.
+        </s-banner>
+        <s-paragraph color="subdued">
+          Each week a product sells its rate times each location&apos;s maximum (50% of a maximum of 40 is 20 a week). Predictive Inventory must be switched on for a
+          location, and the effect shows in Suggest transfers on the Inventory page. A forecast only raises a fill-up level when weekly sales times the cover weeks is
+          more than the maximum, so at 2 cover weeks a 50% item just reaches its maximum and a 90% item goes above it. Raise the cover weeks to see 50% items move too.
+        </s-paragraph>
+        {message && <s-banner tone={message.ok ? "success" : "critical"}>{message.text}</s-banner>}
+        <s-checkbox label="Simulate sales" checked={draft.enabled} onChange={(e) => setDraft((d) => ({ ...d, enabled: fieldChecked(e) }))} />
+        <s-select label="Rate for products without their own" value={String(draft.defaultRate)} onInput={(e) => setDraft((d) => ({ ...d, defaultRate: Number(fieldValue(e)) }))}>
+          {RATE_VALUES.map((r) => (
+            <s-option key={r} value={String(r)}>{rateLabel(r)}</s-option>
+          ))}
+        </s-select>
+        {products.length === 0 && <s-text color="subdued">No tracked products yet.</s-text>}
+        <s-grid gridTemplateColumns="repeat(auto-fit, minmax(240px, 1fr))" gap="base">
+          {products.map((p) => (
+            <s-select key={p.id} label={p.title} value={rateOptionValue(draft.rates[p.id])} onInput={(e) => setDraft((d) => ({ ...d, rates: withRate(d.rates, p.id, fieldValue(e)) }))}>
+              <s-option value={USE_DEFAULT}>{`Default (${draft.defaultRate}%)`}</s-option>
+              {RATE_VALUES.map((r) => (
+                <s-option key={r} value={String(r)}>{rateLabel(r)}</s-option>
+              ))}
+            </s-select>
+          ))}
+        </s-grid>
+        <div>
+          <s-button variant="primary" disabled={!changed || busy} loading={busy} onClick={() => void save()}>Save simulation</s-button>
+        </div>
+      </s-stack>
+    </CollapsibleSection>
+  );
+}

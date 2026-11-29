@@ -5,9 +5,11 @@ import { KitSettingsView } from "../components/KitSettingsView";
 import { fromAdmin } from "../shopify/client";
 import { DEFAULT_PACK_SIZES } from "../domain/packSizes";
 import { DEFAULT_PREDICTIVE } from "../domain/predictive";
+import { DEFAULT_SIMULATION } from "../domain/simulation";
+import { simulationAvailable } from "../lib/simulationAvailable";
 import { logError } from "../lib/logError";
 import { friendlyMessage } from "../shopify/errors";
-import { findFlaggedProductIds, loadLevels, loadProducts, loadTransferSettings, type ReportProduct } from "../shopify/trackedCatalog";
+import { findFlaggedProductIds, loadLevels, loadProducts, loadTransferSettings, type ReportProduct, type TransferSettings } from "../shopify/trackedCatalog";
 import type { LevelMap } from "../domain/tracking";
 import { loadVariantLabels } from "../shopify/variantLabels";
 import { loadWorkspace } from "../shopify/workspace";
@@ -35,18 +37,20 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const client = fromAdmin(admin);
   const [workspace, transfer, tracked] = await Promise.all([
     loadWorkspace(client),
-    loadTransferSettings(client).catch(() => ({ sourceIds: [] as readonly string[], packSizes: DEFAULT_PACK_SIZES, predictive: DEFAULT_PREDICTIVE })),
+    loadTransferSettings(client).catch((): TransferSettings => ({ sourceIds: [] as readonly string[], packSizes: DEFAULT_PACK_SIZES, predictive: DEFAULT_PREDICTIVE })),
     loadTracked(client),
   ]);
   // Groups store variant ids; the card shows names, so look them up (a failure only costs the names).
   const labels = await loadVariantLabels(client, transfer.packSizes.groups.flatMap((g) => g.variantIds)).catch(() => ({}));
-  return { ...workspace, ...transfer, labels, tracked };
+  // Simulated sales are offered only where the server allows them; elsewhere nothing about them leaves the server.
+  const { simulation = DEFAULT_SIMULATION, ...settings } = transfer;
+  return { ...workspace, ...settings, labels, tracked, simulation: simulationAvailable() ? simulation : null };
 };
 
 export default function Settings() {
-  const { sourceIds, packSizes, predictive, labels, tracked, ...workspace } = useLoaderData<typeof loader>();
+  const { sourceIds, packSizes, predictive, labels, tracked, simulation, ...workspace } = useLoaderData<typeof loader>();
   const { revalidate } = useRevalidator();
-  return <KitSettingsView workspace={workspace} sourceIds={sourceIds} packSizes={packSizes} predictive={predictive} labels={labels} tracked={tracked} onSettingsReset={() => revalidate()} />;
+  return <KitSettingsView workspace={workspace} sourceIds={sourceIds} packSizes={packSizes} predictive={predictive} labels={labels} tracked={tracked} {...(simulation ? { simulation } : {})} onSettingsReset={() => revalidate()} />;
 }
 
 export const headers: HeadersFunction = (headersArgs) => boundary.headers(headersArgs);

@@ -1,5 +1,6 @@
 import { MAX_PACK_GROUPS, MAX_PACK_VARIANTS, validatePackSize, type PackGroup, type PackSizes } from '../domain/packSizes';
 import { MAX_PREDICTIVE_LOCATIONS, validatePredictive, type PredictiveSettings } from '../domain/predictive';
+import { validateSimulation, type SimulationSettings } from '../domain/simulation';
 import { SETUP_ACTIONS, type SetupAction } from '../domain/setup';
 import { setTarget, validateTarget, type Targets } from '../domain/targets';
 import { isLocationGid, isProductGid, isVariantGid } from './shopifyIds';
@@ -107,6 +108,17 @@ export const parsePredictiveInput = (raw: unknown): Parsed<{ predictive: Predict
   if (keys.some((k) => typeof body[k] !== 'number')) return fail();
   const problem = validatePredictive(predictive);
   return problem ? fail(problem) : { ok: true, value: { predictive } };
+};
+
+/** Simulated sales: on or off, a default rate, and a rate per product. Rates are whole percentages from 0 to 100. */
+export const parseSimulationInput = (raw: unknown): Parsed<{ simulation: SimulationSettings }> => {
+  const body = record(raw);
+  const rates = record(body?.rates);
+  if (!body || !rates || typeof body.enabled !== 'boolean' || typeof body.defaultRate !== 'number') return fail();
+  if (!Object.keys(rates).every(isProductGid) || !Object.values(rates).every((r) => typeof r === 'number')) return fail();
+  const simulation: SimulationSettings = { enabled: body.enabled, defaultRate: body.defaultRate, rates: rates as Record<string, number> };
+  const problem = validateSimulation(simulation);
+  return problem ? fail(problem) : { ok: true, value: { simulation } };
 };
 
 /** The default pack size plus groups of variants that ship in other sizes. A variant may be in only one group. */

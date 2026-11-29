@@ -172,6 +172,32 @@ describe('handleInventory', () => {
     });
   });
 
+  describe('saveSimulation', () => {
+    const client = () => routedClient({ 'query AppInstallationId': { currentAppInstallation: { id: 'gid://shopify/AppInstallation/1' } }, 'mutation SetMetafields': setOk });
+    const body = { intent: 'saveSimulation', enabled: true, defaultRate: 15, rates: { [P]: 90 } };
+    afterEach(() => vi.unstubAllEnvs());
+    it('refuses, without reading the request or calling Shopify, where simulation is not available', async () => {
+      const c = client();
+      await expect(handleInventory(c, body)).resolves.toEqual({ ok: false, message: 'Simulated sales are not available here.' });
+      expect(c.calls).toHaveLength(0);
+    });
+    it('stores the rates where it is available', async () => {
+      vi.stubEnv('SIMULATE_SALES', '1');
+      const c = client();
+      await expect(handleInventory(c, body)).resolves.toEqual({ ok: true, message: 'Simulated sales are on.' });
+      const written = c.calls.find((x) => x.query.includes('SetMetafields'))?.variables as { metafields: Array<{ key: string; value: string }> };
+      expect(written.metafields[0]?.key).toBe('simulation');
+      expect(JSON.parse(written.metafields[0]?.value ?? '{}')).toEqual({ enabled: true, defaultRate: 15, rates: { [P]: 90 } });
+      await expect(handleInventory(client(), { ...body, enabled: false })).resolves.toEqual({ ok: true, message: 'Simulated sales are off.' });
+    });
+    it('refuses a bad rate without calling Shopify', async () => {
+      vi.stubEnv('SIMULATE_SALES', '1');
+      const c = client();
+      await expect(handleInventory(c, { ...body, defaultRate: 500 })).resolves.toMatchObject({ ok: false });
+      expect(c.calls).toHaveLength(0);
+    });
+  });
+
   describe('createTransfers', () => {
     it('recomputes from fresh data and creates one draft per route, tagged and keyed', async () => {
       const client = routedClient(reportRoutes({ 'mutation CreateDraftTransfer': created }));

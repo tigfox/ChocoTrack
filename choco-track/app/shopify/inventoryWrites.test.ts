@@ -5,6 +5,7 @@ import {
   createDraftTransfer,
   savePackSizes,
   savePredictive,
+  saveSimulation,
   setVariantUntracked,
   saveSetup,
   saveSourceIds,
@@ -175,6 +176,17 @@ describe('savePredictive', () => {
     await savePredictive(client, settings);
     expect(client.calls[1]?.variables).toEqual({
       metafields: [{ ownerId: 'gid://shopify/AppInstallation/1', namespace: '$app:inventory', key: 'predictive', type: 'json', value: JSON.stringify(settings) }],
+    });
+  });
+});
+
+describe('saveSimulation', () => {
+  it('stores the rates on the app installation', async () => {
+    const client = fakeClient({ currentAppInstallation: { id: 'gid://shopify/AppInstallation/1' } }, setOk());
+    const settings = { enabled: true, defaultRate: 15, rates: { 'gid://shopify/Product/1': 90 } };
+    await saveSimulation(client, settings);
+    expect(client.calls[1]?.variables).toEqual({
+      metafields: [{ ownerId: 'gid://shopify/AppInstallation/1', namespace: '$app:inventory', key: 'simulation', type: 'json', value: JSON.stringify(settings) }],
     });
   });
 });

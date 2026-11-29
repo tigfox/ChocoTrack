@@ -5,7 +5,8 @@ import { assertNoUserErrors, ShopifyApiError, type UserError } from './errors';
 import { serializePackSizes, type PackSizes } from '../domain/packSizes';
 import { serializePredictive, type PredictiveSettings } from '../domain/predictive';
 import { serializeSetup, type SetupState } from '../domain/setup';
-import { PACK_SIZES_METAFIELD, PREDICTIVE_METAFIELD, SETUP_METAFIELD, SOURCES_METAFIELD, TARGETS_METAFIELD, TRACKED_METAFIELD, TRANSFER_TAG, UNTRACKED_METAFIELD } from './trackedCatalog';
+import { serializeSimulation, type SimulationSettings } from '../domain/simulation';
+import { PACK_SIZES_METAFIELD, PREDICTIVE_METAFIELD, SETUP_METAFIELD, SIMULATION_METAFIELD, SOURCES_METAFIELD, TARGETS_METAFIELD, TRACKED_METAFIELD, TRANSFER_TAG, UNTRACKED_METAFIELD } from './trackedCatalog';
 
 const SET_METAFIELDS = `#graphql
   mutation SetMetafields($metafields: [MetafieldsSetInput!]!) {
@@ -171,6 +172,19 @@ export const savePredictive = async (client: GraphqlClient, settings: Predictive
     ...PREDICTIVE_METAFIELD,
     type: 'json',
     value: serializePredictive(settings),
+  });
+};
+
+/** Saves the simulated sales rates with the app installation. Callers must check `simulationAvailable()` first. */
+export const saveSimulation = async (client: GraphqlClient, settings: SimulationSettings): Promise<void> => {
+  const { currentAppInstallation } = await client<{ currentAppInstallation: { id: string } }>(
+    '#graphql\n query AppInstallationId { currentAppInstallation { id } }',
+  );
+  await setMetafield(client, 'Save simulated sales', {
+    ownerId: currentAppInstallation.id,
+    ...SIMULATION_METAFIELD,
+    type: 'json',
+    value: serializeSimulation(settings),
   });
 };
 

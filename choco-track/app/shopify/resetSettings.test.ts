@@ -129,4 +129,11 @@ describe('resetAllSettings', () => {
     expect(client.calls.some((c) => c.query.includes('DeleteMetafields'))).toBe(false);
     expect(sets(client).map((s) => s.key).sort()).toEqual(['pack_sizes', 'predictive', 'setup', 'sources']);
   });
+  it('also clears the simulated sales where simulation is available', async () => {
+    vi.stubEnv('SIMULATE_SALES', '1');
+    const client = build({ pages: [{ ids: [] }], products: {} });
+    await resetAllSettings(client);
+    vi.unstubAllEnvs();
+    expect(sets(client).map((s) => s.key).sort()).toEqual(['pack_sizes', 'predictive', 'setup', 'simulation', 'sources']);
+  });
 });

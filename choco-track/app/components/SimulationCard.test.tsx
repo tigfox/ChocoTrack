@@ -1,0 +1,42 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { DEFAULT_SIMULATION } from "../domain/simulation";
+import { SimulationCard } from "./SimulationCard";
+
+const P1 = "gid://shopify/Product/1";
+const P2 = "gid://shopify/Product/2";
+const products = [{ id: P1, title: "Rum Caramel" }, { id: P2, title: "Haiti" }];
+const render = (over: Partial<Parameters<typeof SimulationCard>[0]> = {}) => renderToStaticMarkup(<SimulationCard products={products} simulation={DEFAULT_SIMULATION} {...over} />);
+
+describe("SimulationCard", () => {
+  it("says it is not real sales and dev only", () => {
+    const html = render();
+    expect(html).toContain("Simulate sales (dev app only)");
+    expect(html).toContain("Not real sales");
+    expect(html).toContain("never appears in the production app");
+  });
+  it("has a switch, a default rate and one rate choice per tracked product", () => {
+    const html = render();
+    expect(html).toContain('label="Simulate sales"');
+    expect(html).toContain('label="Rate for products without their own"');
+    expect(html).toContain('label="Rum Caramel"');
+    expect(html).toContain('label="Haiti"');
+    for (const label of ["0% (no sales)", "15% of the maximum a week", "50% of the maximum a week", "90% of the maximum a week", "Default (15%)"]) expect(html).toContain(label);
+  });
+  it("shows the saved switch, default and product rates", () => {
+    const html = render({ simulation: { enabled: true, defaultRate: 50, rates: { [P2]: 90 } } });
+    expect(html).toMatch(/<s-checkbox[^>]*label="Simulate sales"[^>]*checked/);
+    expect(html).toMatch(/label="Rate for products without their own" value="50"/);
+    expect(html).toMatch(/label="Haiti" value="90"/);
+    expect(html).toMatch(/label="Rum Caramel" value=""/);
+    expect(html).toContain("Default (50%)");
+  });
+  it("has Save disabled until something changes", () => {
+    expect(render()).toMatch(/<s-button[^>]*disabled[^>]*>Save simulation/);
+  });
+  it("explains why a 50% item needs more cover weeks to move", () => {
+    expect(render()).toContain("Raise the cover weeks to see 50% items move too");
+  });
+  it("says so when nothing is tracked", () => {
+    expect(render({ products: [] })).toContain("No tracked products yet");
+  });
+});

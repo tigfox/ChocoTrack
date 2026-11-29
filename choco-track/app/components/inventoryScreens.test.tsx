@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { DEFAULT_PREDICTIVE } from "../domain/predictive";
+import { DEFAULT_SIMULATION } from "../domain/simulation";
 import { suggestTransfers } from "../domain/suggest";
 import { buildReportGroups } from "../lib/reportRows";
 import type { ReportProduct, ReportVariant } from "../shopify/trackedCatalog";
@@ -293,6 +294,15 @@ describe("KitSettingsView", () => {
     const order = ["<s-heading>Inventory</s-heading>", ">Tracked products</summary>", ">Transfer sources</summary>", ">Pack Size</summary>", ">Predictive Inventory</summary>", ">Setup guide and reset</summary>"].map(at);
     expect(order.every((n) => n > -1)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+  it("offers Simulate sales only when the server allows it", () => {
+    expect(html).not.toContain("Simulate sales");
+    const dev = renderToStaticMarkup(
+      <KitSettingsView workspace={workspace} sourceIds={[]} packSizes={{ defaultSize: 1, groups: [] }} predictive={DEFAULT_PREDICTIVE} labels={{}} tracked={{ products: [], levels: {} }} simulation={DEFAULT_SIMULATION} />,
+    );
+    expect(dev).toContain(">Simulate sales (dev app only)</summary>");
+    expect(dev.indexOf(">Predictive Inventory</summary>")).toBeLessThan(dev.indexOf("Simulate sales (dev app only)"));
+    expect(dev.indexOf("Simulate sales (dev app only)")).toBeLessThan(dev.indexOf(">Setup guide and reset</summary>"));
   });
   it("opens the section with a warning when there are no kits, so the button is in reach", () => {
     const empty = renderToStaticMarkup(<KitSettingsView workspace={{ ...workspace, kits: [] }} sourceIds={[]} packSizes={{ defaultSize: 1, groups: [] }} predictive={DEFAULT_PREDICTIVE} labels={{}} tracked={{ products: [], levels: {} }} />);

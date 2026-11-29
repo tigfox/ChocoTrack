@@ -2,6 +2,8 @@ import type { Location } from '../domain/types';
 import { DEFAULT_PACK_SIZES, parsePackSizes, type PackSizes } from '../domain/packSizes';
 import { DEFAULT_PREDICTIVE, parsePredictive, type PredictiveSettings } from '../domain/predictive';
 import { parseSetup, type SetupState } from '../domain/setup';
+import { parseSimulation, type SimulationSettings } from '../domain/simulation';
+import { simulationAvailable } from '../lib/simulationAvailable';
 import type { ForecastMap } from '../domain/forecast';
 import { parseTargets } from '../domain/targets';
 import type { LevelMap, PendingMap, TrackedVariant } from '../domain/tracking';
@@ -26,6 +28,8 @@ export const PACK_SIZES_METAFIELD = { namespace: '$app:inventory', key: 'pack_si
 export const SETUP_METAFIELD = { namespace: '$app:inventory', key: 'setup' } as const;
 /** App-owned metadata on the app installation: Predictive Inventory locations and tunables. */
 export const PREDICTIVE_METAFIELD = { namespace: '$app:inventory', key: 'predictive' } as const;
+/** App-owned metadata on the app installation: simulated sales, used only where simulation is available (the dev app). */
+export const SIMULATION_METAFIELD = { namespace: '$app:inventory', key: 'simulation' } as const;
 /** Tag on every draft transfer the app creates, so its drafts can be found again. */
 export const TRANSFER_TAG = 'choco-track';
 
@@ -291,6 +295,7 @@ const SOURCES_QUERY = `#graphql
       packSizes: metafield(namespace: "${PACK_SIZES_METAFIELD.namespace}", key: "${PACK_SIZES_METAFIELD.key}") { value }
       setup: metafield(namespace: "${SETUP_METAFIELD.namespace}", key: "${SETUP_METAFIELD.key}") { value }
       predictive: metafield(namespace: "${PREDICTIVE_METAFIELD.namespace}", key: "${PREDICTIVE_METAFIELD.key}") { value }
+      simulation: metafield(namespace: "${SIMULATION_METAFIELD.namespace}", key: "${SIMULATION_METAFIELD.key}") { value }
     }
   }
 `;
@@ -308,20 +313,23 @@ export interface TransferSettings {
   readonly sourceIds: readonly string[];
   readonly packSizes: PackSizes;
   readonly predictive: PredictiveSettings;
+  /** Left off when never saved. Only read as a simulation where `simulationAvailable()`. */
+  readonly simulation?: SimulationSettings;
   readonly setup?: SetupState;
 }
 
 /** Transfer settings saved with the app, not in a database: ordered source locations and pack sizes. */
 export const loadTransferSettings = async (client: GraphqlClient): Promise<TransferSettings> => {
   const data = await client<{
-    currentAppInstallation: { metafield: { value: string } | null; packSizes?: { value: string } | null; setup?: { value: string } | null; predictive?: { value: string } | null };
+    currentAppInstallation: { metafield: { value: string } | null; packSizes?: { value: string } | null; setup?: { value: string } | null; predictive?: { value: string } | null; simulation?: { value: string } | null };
   }>(SOURCES_QUERY);
-  const { metafield, packSizes, setup, predictive } = data.currentAppInstallation;
+  const { metafield, packSizes, setup, predictive, simulation } = data.currentAppInstallation;
   const parsedSetup = parseSetup(setup?.value);
   return {
     sourceIds: parseSourceIds(metafield?.value),
     packSizes: packSizes ? parsePackSizes(packSizes.value) : DEFAULT_PACK_SIZES,
     predictive: predictive ? parsePredictive(predictive.value) : DEFAULT_PREDICTIVE,
+    ...(simulation ? { simulation: parseSimulation(simulation.value) } : {}),
     ...(parsedSetup ? { setup: parsedSetup } : {}),
   };
 };
@@ -339,7 +347,7 @@ export interface ReportOptions {
 
 /** Everything the Inventory screen needs, read with as much parallelism as the dependencies allow. */
 export const loadInventoryReport = async (client: GraphqlClient, { forecasts = true }: ReportOptions = {}): Promise<InventoryReport> => {
-  const [locations, { sourceIds, packSizes, predictive, setup }, products] = await Promise.all([
+  const [locations, { sourceIds, packSizes, predictive, simulation, setup }, products] = await Promise.all([
     listLocations(client),
     loadTransferSettings(client),
     findFlaggedProductIds(client).then((ids) => loadProducts(client, ids)),
@@ -354,7 +362,7 @@ export const loadInventoryReport = async (client: GraphqlClient, { forecasts = t
         return { pending: {} as PendingMap, error: draftsUnavailable(err) };
       },
     ),
-    forecasts ? loadForecasts(client, variants, predictive, new Date()) : Promise.resolve<ForecastResult>({ forecasts: {} }),
+    forecasts ? loadForecasts(client, variants, predictive, new Date(), simulationAvailable() ? simulation : undefined) : Promise.resolve<ForecastResult>({ forecasts: {} }),
   ]);
   return { locations, sourceIds, packSizes, predictive, forecasts: forecast.forecasts, ...(forecast.note ? { forecastNote: forecast.note } : {}), ...(setup ? { setup } : {}), products, levels, pending: drafts.pending, ...(drafts.error ? { draftsError: drafts.error } : {}) };
 };

@@ -63,4 +63,6 @@ if [ "${KEEP_PREVIEW:-}" != "1" ]; then
 fi
 
 cd "$APP_DIR"
+# Simulated sales (the Simulate sales card on Settings) exist only where this is set; the production stack never sets it.
+export SIMULATE_SALES=1
 shopify app dev --config "$CONFIG" --store "$STORE"

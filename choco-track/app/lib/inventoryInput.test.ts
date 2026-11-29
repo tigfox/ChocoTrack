@@ -1,4 +1,4 @@
-import { parsePredictiveInput, parseFlagInput, parsePackSizesInput, parseResetInput, parseSetupInput, parseSourcesInput, parseUntrackedInput, parseTargetsInput, parseTransferInput } from './inventoryInput';
+import { parseSimulationInput, parsePredictiveInput, parseFlagInput, parsePackSizesInput, parseResetInput, parseSetupInput, parseSourcesInput, parseUntrackedInput, parseTargetsInput, parseTransferInput } from './inventoryInput';
 
 const P = 'gid://shopify/Product/1';
 const V = 'gid://shopify/ProductVariant/2';
@@ -150,4 +150,25 @@ describe('parsePredictiveInput', () => {
     ['a number sent as text', { ...body, coverWeeks: '2' }],
     ['a missing number', { ...body, safetyFactor: undefined }],
   ])('rejects %s', (_n, raw) => expect(parsePredictiveInput(raw)).toMatchObject({ ok: false }));
+});
+
+describe('parseSimulationInput', () => {
+  const P1 = 'gid://shopify/Product/1';
+  const body = { enabled: true, defaultRate: 15, rates: { [P1]: 90 } };
+  it('accepts valid rates', () => {
+    expect(parseSimulationInput(body)).toEqual({ ok: true, value: { simulation: body } });
+    expect(parseSimulationInput({ ...body, enabled: false, rates: {} })).toMatchObject({ ok: true });
+  });
+  it('explains a rate that is out of range', () => {
+    expect(parseSimulationInput({ ...body, defaultRate: 150 })).toEqual({ ok: false, error: expect.stringContaining('default rate') });
+    expect(parseSimulationInput({ ...body, rates: { [P1]: -5 } })).toEqual({ ok: false, error: expect.stringContaining('Each rate') });
+  });
+  it.each([
+    ['not an object', 'x'],
+    ['enabled not a boolean', { ...body, enabled: 'yes' }],
+    ['rates not an object', { ...body, rates: [1] }],
+    ['a rate that is not a number', { ...body, rates: { [P1]: '90' } }],
+    ['a key that is not a product', { ...body, rates: { nope: 20 } }],
+    ['no default rate', { ...body, defaultRate: undefined }],
+  ])('rejects %s', (_n, raw) => expect(parseSimulationInput(raw)).toMatchObject({ ok: false }));
 });

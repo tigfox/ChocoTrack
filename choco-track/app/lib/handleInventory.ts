@@ -3,12 +3,13 @@ import { isMonitored } from '../domain/tracking';
 import type { LevelMap } from '../domain/tracking';
 import type { GraphqlClient } from '../shopify/client';
 import { friendlyMessage } from '../shopify/errors';
-import { createDraftTransfer, savePackSizes, savePredictive, saveSetup, saveSourceIds, saveVariantTargets, setProductFlag, setVariantUntracked } from '../shopify/inventoryWrites';
+import { createDraftTransfer, savePackSizes, savePredictive, saveSetup, saveSimulation, saveSourceIds, saveVariantTargets, setProductFlag, setVariantUntracked } from '../shopify/inventoryWrites';
 import { resetAllSettings } from '../shopify/resetSettings';
 import { loadInventoryReport, loadLevels, loadProducts, loadTransferSettings, type ReportProduct } from '../shopify/trackedCatalog';
-import { parseFlagInput, parsePackSizesInput, parsePredictiveInput, parseResetInput, parseSetupInput, parseSourcesInput, parseTargetsInput, parseTransferInput, parseUntrackedInput } from './inventoryInput';
+import { parseFlagInput, parsePackSizesInput, parsePredictiveInput, parseResetInput, parseSimulationInput, parseSetupInput, parseSourcesInput, parseTargetsInput, parseTransferInput, parseUntrackedInput } from './inventoryInput';
 import { logError } from './logError';
 import { ensureSetupState } from './ensureSetup';
+import { simulationAvailable } from './simulationAvailable';
 import { planTransfers } from './planTransfers';
 import { setupFacts } from './setupFacts';
 
@@ -82,6 +83,15 @@ const savePredictiveIntent = async (client: GraphqlClient, raw: unknown): Promis
   if (!parsed.ok) return fail(parsed.error);
   await savePredictive(client, parsed.value.predictive);
   return { ok: true, message: 'Saved Predictive Inventory settings.' };
+};
+
+/** Only where the server allows simulation (the dev app). Anywhere else the request is refused before it is read. */
+const saveSimulationIntent = async (client: GraphqlClient, raw: unknown): Promise<InventoryResponse> => {
+  if (!simulationAvailable()) return fail('Simulated sales are not available here.');
+  const parsed = parseSimulationInput(raw);
+  if (!parsed.ok) return fail(parsed.error);
+  await saveSimulation(client, parsed.value.simulation);
+  return { ok: true, message: parsed.value.simulation.enabled ? 'Simulated sales are on.' : 'Simulated sales are off.' };
 };
 
 const SETUP_MESSAGES = {
@@ -193,6 +203,8 @@ export const handleInventory = async (client: GraphqlClient, raw: unknown): Prom
         return await savePackSizesIntent(client, raw);
       case 'savePredictive':
         return await savePredictiveIntent(client, raw);
+      case 'saveSimulation':
+        return await saveSimulationIntent(client, raw);
       case 'setup':
         return await setupIntent(client, raw);
       case 'resetSettings':

@@ -206,6 +206,10 @@ How the store views restocks: the home page is for reading, the Settings page is
 - **Pointers to Settings:** the setup guide's product and target steps, the "no targets yet" banner and the empty state all link to Settings.
 - **Removed:** the unsaved-rows prompt (`unsavedRows`), the home page's `collections` read, and the `showUntargeted`/`showUntracked` state there.
 
+### Simulated sales (dev app only, 2026-11-29)
+
+To try Predictive Inventory without sales history: `./start.sh` sets `SIMULATE_SALES=1`, which adds a **Simulate sales** card to Settings. Switched on, it replaces the order read with made-up sales: each week a product sells its rate (0, 15, 50 or 90%, per product, with a default) times each location's maximum. The usual forecast, Suggest transfers and the "raised for expected sales" wording then run on that, with a note saying the sales are simulated. It also ignores how new a variant is. The production stack never sets the variable, so there the card is not shown and the server refuses to save or use a simulation. It writes nothing to orders. Note that at the default 2 cover weeks a 50% item only reaches its maximum (0.5 x 2 = 1.0); a 90% item goes above it, and the 2x cap applies. Raise the cover weeks to see 50% items move.
+
 ### Settings page layout
 
 Every section on Settings is folded behind a disclosure triangle and starts closed: **Sampler Kits** (all kits together, one triangle), **Transfer sources** and **Pack Size**. Kit size is now a typed number (1 to 48) on each kit and in Create kit (`CollapsibleSection`, built on the browser's details/summary because Polaris has no accordion). Contents stay loaded while folded, so unsaved edits survive. Checklist: open and close each card; edit a field, fold the card, reopen it and the edit is still there.

@@ -1,10 +1,12 @@
 import { DEFAULT_PACK_SIZES } from '../domain/packSizes';
 import { DEFAULT_PREDICTIVE } from '../domain/predictive';
 import { DEFAULT_SETUP } from '../domain/setup';
+import { DEFAULT_SIMULATION } from '../domain/simulation';
+import { simulationAvailable } from '../lib/simulationAvailable';
 import { chunk } from './batch';
 import type { GraphqlClient } from './client';
 import { assertNoUserErrors, type UserError } from './errors';
-import { savePackSizes, savePredictive, saveSetup, saveSourceIds } from './inventoryWrites';
+import { savePackSizes, savePredictive, saveSetup, saveSimulation, saveSourceIds } from './inventoryWrites';
 import { loadProducts, TARGETS_METAFIELD, TRACKED_METAFIELD, UNTRACKED_METAFIELD } from './trackedCatalog';
 
 const PAGE = 250;
@@ -87,6 +89,7 @@ export const resetAllSettings = async (client: GraphqlClient): Promise<ResetResu
   await saveSourceIds(client, []);
   await savePackSizes(client, DEFAULT_PACK_SIZES);
   await savePredictive(client, DEFAULT_PREDICTIVE);
+  if (simulationAvailable()) await saveSimulation(client, DEFAULT_SIMULATION);
   return {
     products: ids.length,
     variants: new Set(variantIdentifiers.map((i) => i.ownerId)).size,

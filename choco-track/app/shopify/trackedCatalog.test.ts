@@ -190,6 +190,15 @@ describe('loadTransferSettings', () => {
   });
 });
 
+describe('loadTransferSettings: simulation', () => {
+  it('reads the simulated sales rates, and leaves them off when none were saved', async () => {
+    const saved = JSON.stringify({ enabled: true, defaultRate: 50, rates: { 'gid://shopify/Product/1': 90 } });
+    const withIt = await loadTransferSettings(fakeClient({ currentAppInstallation: { metafield: null, simulation: { value: saved } } }));
+    expect(withIt.simulation).toEqual({ enabled: true, defaultRate: 50, rates: { 'gid://shopify/Product/1': 90 } });
+    expect('simulation' in (await loadTransferSettings(fakeClient({ currentAppInstallation: { metafield: null, simulation: null } })))).toBe(false);
+  });
+});
+
 describe('loadTransferSettings: setup state', () => {
   it('reads the saved setup state', async () => {
     const client = fakeClient({
@@ -268,6 +277,23 @@ describe('loadInventoryReport', () => {
       const report = await loadInventoryReport(routedClient(routes({ 'query SourceLocations': on, ...sales })));
       expect(report.predictive.enabledLocationIds).toEqual([W]);
       expect(report.forecasts).toEqual({ v1: { [W]: { weeklyAvg: 10, orderUpTo: 20 } } });
+    });
+    describe('with simulated sales saved', () => {
+      const simulated = { currentAppInstallation: { ...on.currentAppInstallation, simulation: { value: JSON.stringify({ enabled: true, defaultRate: 15, rates: { p1: 90 } }) } } };
+      afterEach(() => vi.unstubAllEnvs());
+      it('ignores them where simulation is not available, and reads real sales', async () => {
+        const client = routedClient(routes({ 'query SourceLocations': simulated, ...sales }));
+        const report = await loadInventoryReport(client);
+        expect(report.forecastNote).toBeUndefined();
+        expect(client.calls.some((c) => c.query.includes('SalesHistory'))).toBe(true);
+      });
+      it('uses them instead of orders where it is available', async () => {
+        vi.stubEnv('SIMULATE_SALES', '1');
+        const client = routedClient(routes({ 'query SourceLocations': simulated }));
+        const report = await loadInventoryReport(client);
+        expect(report.forecastNote).toMatch(/Simulated sales/);
+        expect(client.calls.some((c) => c.query.includes('SalesHistory'))).toBe(false);
+      });
     });
     it('can skip the sales read for callers that only need counts', async () => {
       const client = routedClient(routes({ 'query SourceLocations': on, ...sales }));
