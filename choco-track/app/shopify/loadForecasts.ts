@@ -14,7 +14,7 @@ export interface ForecastResult {
 
 const SIMULATING = 'Simulated sales are on (dev app only): these quantities come from the rates set on the Settings page, not from real orders.';
 const NOT_USED = 'Predictive Inventory is on, but sales history could not be read, so transfers use the plain minimums and maximums.';
-const MAY_BE_SHORT = 'Predictive Inventory read the most recent orders only, so expected sales may be lower than they really are.';
+const MAY_BE_SHORT = 'Predictive Inventory read only the most recent orders (the read stops at 1,000), so expected sales may be lower than they really are.';
 
 /**
  * Forecasts for the locations where Predictive Inventory is on. Reads nothing when it is off everywhere. A failure to read
@@ -29,12 +29,18 @@ export const loadForecasts = async (
   simulation?: SimulationSettings,
 ): Promise<ForecastResult> => {
   if (settings.enabledLocationIds.length === 0 || variants.length === 0) return { forecasts: {} };
-  const days = daysUntil(now, settings.restockDay, await loadTimeZone(client));
-  if (simulation?.enabled) {
+  const simulating = simulation?.enabled === true;
+  // The time zone and the orders are independent reads, so they go together.
+  const [zone, result] = await Promise.all([
+    loadTimeZone(client),
+    simulating ? Promise.resolve(undefined) : loadSales(client, { now, weeks: settings.lookbackWeeks }),
+  ]);
+  const days = daysUntil(now, settings.restockDay, zone);
+  if (simulation && simulating) {
     const sales = simulatedSales({ variants, settings: simulation, weeks: settings.lookbackWeeks });
     return { forecasts: buildForecasts({ variants: withoutAge(variants), sales, settings, now, days }), note: SIMULATING };
   }
-  const result = await loadSales(client, { now, weeks: settings.lookbackWeeks });
+  if (!result) return { forecasts: {} };
   if (!result.ok) return { forecasts: {}, note: `${NOT_USED} ${result.message}` };
   return { forecasts: buildForecasts({ variants, sales: result.sales, settings, now, days }), ...(result.truncated ? { note: MAY_BE_SHORT } : {}) };
 };

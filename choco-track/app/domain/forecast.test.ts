@@ -42,9 +42,10 @@ describe('historyWeeks', () => {
     expect(historyWeeks(undefined, NOW, 4)).toBe(4);
     expect(historyWeeks('2026-01-01T00:00:00Z', NOW, 4)).toBe(4);
   });
-  it('is the whole weeks the item has existed when that is shorter', () => {
-    expect(historyWeeks('2026-11-12T12:00:00Z', NOW, 4)).toBe(2);
-    expect(historyWeeks('2026-11-28T12:00:00Z', NOW, 4)).toBe(0);
+  it('is the exact weeks the item has existed when that is shorter, not rounded down', () => {
+    expect(historyWeeks('2026-11-12T12:00:00Z', NOW, 4)).toBeCloseTo(17 / 7, 10);
+    expect(historyWeeks('2026-11-28T12:00:00Z', NOW, 4)).toBeCloseTo(1 / 7, 10);
+    expect(historyWeeks('2026-11-29T12:00:00Z', NOW, 4)).toBe(0);
   });
   it('treats a future or unreadable date as no history', () => {
     expect(historyWeeks('2027-01-01T00:00:00Z', NOW, 4)).toBe(0);
@@ -95,8 +96,10 @@ describe('buildForecasts', () => {
     expect(buildForecasts({ ...base, variants: [variant('v9')], sales: {} })).toEqual({ v9: { [L1]: { weeklyAvg: 0, expected: 0, days: 5 } } });
   });
   it('uses the item age to shorten the window and to withhold a forecast', () => {
-    const young = variant('v1', { createdAt: '2026-11-12T12:00:00Z' }); // 2 weeks: 20 a week
-    expect(buildForecasts({ ...base, variants: [young], sales }).v1?.[L1]).toEqual({ weeklyAvg: 20, expected: 15, days: 5 });
+    const young = variant('v1', { createdAt: '2026-11-12T12:00:00Z' }); // 17 days: 40 units over 17/7 weeks, not over 2
+    const f = buildForecasts({ ...base, variants: [young], sales }).v1?.[L1];
+    expect(f?.weeklyAvg).toBeCloseTo(40 / (17 / 7), 10);
+    expect(f?.expected).toBe(12); // 16.47 a week for 5 days
     const newborn = variant('v1', { createdAt: '2026-11-25T12:00:00Z' });
     expect(buildForecasts({ ...base, variants: [newborn], sales })).toEqual({});
   });

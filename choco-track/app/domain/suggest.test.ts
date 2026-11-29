@@ -298,8 +298,13 @@ describe('suggestTransfers with a forecast (expected sales by the restock day)',
     expect(lines(run(0, 30))).toEqual([{ variantId: 'v', quantity: 36, expectedSales: 30, shortByDeadline: true }]);
   });
 
-  it('sends nothing when the item is already at the ceiling, however fast it sells', () => {
-    expect(run(45, 40)).toEqual({ transfers: [], shortfalls: [] });
+  it('sends nothing when the item is already at the ceiling, however fast it sells, and says so', () => {
+    expect(run(45, 40)).toEqual({ transfers: [], shortfalls: [], heldBack: [{ variantId: 'v', destinationId: MK, expectedSales: 40 }] });
+  });
+
+  it('does not report an item as held back when it was simply left out', () => {
+    expect(run(45, 5)).toEqual({ transfers: [], shortfalls: [] }); // 40 on the restock day: fine
+    expect(run(20, 5)).not.toHaveProperty('heldBack');
   });
 
   it('counts incoming stock and drafts as already on the way', () => {

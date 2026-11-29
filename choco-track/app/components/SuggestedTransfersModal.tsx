@@ -74,7 +74,7 @@ export function SuggestedTransfersModal({ open, plan, locations, variants, hasSo
             Choose the locations that supply stock on the Settings page to get transfer suggestions.
           </s-banner>
         )}
-        {!forecastLoading && plan.transfers.length === 0 && plan.shortfalls.length === 0 && hasSources && (
+        {!forecastLoading && plan.transfers.length === 0 && plan.shortfalls.length === 0 && !plan.heldBack && hasSources && (
           <s-text>Everything tracked is at or above its minimum, or already covered by incoming transfers.</s-text>
         )}
         {plan.transfers.map((t) => {
@@ -103,6 +103,17 @@ export function SuggestedTransfersModal({ open, plan, locations, variants, hasSo
             </s-section>
           );
         })}
+        {plan.heldBack && plan.heldBack.length > 0 && (
+          <s-banner tone="warning" heading={`Expected to be below the minimum by ${restockDay ?? "the restock day"}, but already at the most the shelf should hold`}>
+            <s-stack gap="small-200">
+              {plan.heldBack.map((h) => (
+                <s-text key={`${h.variantId}:${h.destinationId}`}>
+                  {`${labelOf(h.variantId)} at ${locationName(h.destinationId)}: about ${h.expectedSales} expected to sell. Nothing is sent, because it would go more than one pack above the maximum. Consider a higher maximum or smaller packs.`}
+                </s-text>
+              ))}
+            </s-stack>
+          </s-banner>
+        )}
         {plan.shortfalls.length > 0 && (
           <s-banner tone="warning" heading="Not enough stock at the source locations to fully cover">
             <s-stack gap="small-200">

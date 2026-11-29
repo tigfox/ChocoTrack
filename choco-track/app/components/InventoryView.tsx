@@ -9,6 +9,7 @@ import { browserStorage } from "../lib/browserStorage";
 import type { CreatedTransfer, InventoryResponse } from "../lib/handleInventory";
 import { planTransfers } from "../lib/planTransfers";
 import { postInventory } from "../lib/postInventory";
+import { createLatest } from "../lib/latestOnly";
 import { requestForecasts } from "../lib/requestForecasts";
 import { readPreferences, writePreferences } from "../lib/preferences";
 import { buildReportGroups, limitGroups } from "../lib/reportRows";
@@ -66,6 +67,9 @@ function LoadedInventory({ report, shopHandle, refreshing, onRefresh }: LoadedPr
   const [forecastNote, setForecastNote] = useState<string | undefined>();
   const [forecastStatus, setForecastStatus] = useState<"idle" | "loading" | "done">("idle");
   const predictiveOn = report.predictive.enabledLocationIds.length > 0;
+  const latestForecast = useRef(createLatest());
+  // Set the moment a read starts, before any state update lands, so React's double run of the effect in development reads once.
+  const forecastRequested = useRef(false);
   const [storedSetup, setStoredSetup] = useState(report.setup);
   // The setup state the last report carried. A report that carries the same one is not news, so a slow older response
   // cannot undo what a button press just saved.
@@ -88,8 +92,12 @@ function LoadedInventory({ report, shopHandle, refreshing, onRefresh }: LoadedPr
 
   useEffect(() => {
     if (!transfersOpen || !predictiveOn || forecastStatus !== "idle") return;
+    if (forecastRequested.current) return;
+    forecastRequested.current = true;
+    const ticket = latestForecast.current.start();
     setForecastStatus("loading");
     void requestForecasts(postInventory).then((result) => {
+      if (!latestForecast.current.isCurrent(ticket)) return; // Refresh or a newer request replaced it
       setForecasts(result.forecasts);
       setForecastNote(result.note);
       setForecastStatus("done");
@@ -97,6 +105,8 @@ function LoadedInventory({ report, shopHandle, refreshing, onRefresh }: LoadedPr
   }, [transfersOpen, predictiveOn, forecastStatus]);
 
   const refresh = () => {
+    latestForecast.current.cancel();
+    forecastRequested.current = false;
     setForecasts({});
     setForecastNote(undefined);
     setForecastStatus("idle");

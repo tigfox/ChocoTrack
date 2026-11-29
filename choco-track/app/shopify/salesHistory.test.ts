@@ -35,11 +35,11 @@ describe('tallySales', () => {
     ]);
     expect(sales).toEqual({});
   });
-  it('subtracts returns at the location they were restocked to, but not refunds that kept the stock gone', () => {
+  it('subtracts returns at the location they were restocked to, but not refunds that kept the stock gone or cancelled items that never shipped', () => {
     const sales = tallySales([
       order({
         fulfillments: [fulfillment(L1, [[V1, 5]])],
-        refunds: [refund([[V1, 2, L1, 'RETURN'], [V1, 1, L1, 'NO_RESTOCK'], [V1, 1, null, 'RETURN']])],
+        refunds: [refund([[V1, 2, L1, 'RETURN'], [V1, 1, L1, 'NO_RESTOCK'], [V1, 1, L1, 'CANCEL'], [V1, 1, null, 'RETURN']])],
       }),
     ]);
     expect(sales).toEqual({ [V1]: { [L1]: 3 } });
@@ -65,6 +65,11 @@ describe('loadSales', () => {
     expect(client.calls).toHaveLength(2);
     expect(client.calls[0]?.variables?.query).toBe('created_at:>=2026-11-01T12:00:00.000Z');
     expect(client.calls[1]?.variables?.after).toBe('c1');
+  });
+  it('asks for the newest orders first, so a read that stops early keeps the most recent', async () => {
+    const client = routedClient({ 'query SalesHistory': page([]) });
+    await loadSales(client, { now: NOW, weeks: 4 });
+    expect(client.calls[0]?.query).toMatch(/sortKey: CREATED_AT, reverse: true/);
   });
   it('stops at the page limit and says the count may be short', async () => {
     const client = routedClient({ 'query SalesHistory': () => page([order({ fulfillments: [fulfillment(L1, [[V1, 1]])] })], 'more') });

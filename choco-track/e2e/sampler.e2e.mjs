@@ -470,6 +470,15 @@ describe('Settings: Tracked products', () => {
     assert.ok((await trackButtons()) > first, 'Show more adds products');
   });
 
+  it('does not read the tracked products until the card is opened', async () => {
+    await open('settings');
+    assert.equal(await app().locator('s-number-field[label$="minimum"]').count(), 0, 'no target fields yet');
+    assert.match(await text(), /Loading the tracked products/);
+    await openCard();
+    await app().locator('s-number-field[label$="minimum"]').first().waitFor({ state: 'attached', timeout: 30_000 });
+    assert.doesNotMatch(await text(), /Loading the tracked products/);
+  });
+
   it('edits targets in place, with an Untracked switch on every variant', async () => {
     await open('settings');
     await openCard();

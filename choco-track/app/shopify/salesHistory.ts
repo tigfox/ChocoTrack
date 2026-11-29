@@ -11,7 +11,7 @@ const WEEK_MS = 7 * 86_400_000;
 
 const SALES_QUERY = `#graphql
   query SalesHistory($query: String!, $after: String) {
-    orders(first: ${ORDERS_PER_PAGE}, after: $after, query: $query) {
+    orders(first: ${ORDERS_PER_PAGE}, after: $after, query: $query, sortKey: CREATED_AT, reverse: true) {
       nodes {
         cancelledAt
         fulfillments {
@@ -75,19 +75,22 @@ const shipped = (order: OrderNode): readonly Entry[] =>
           f.fulfillmentLineItems.nodes.flatMap((l) => (l.lineItem.variant ? [{ variantId: l.lineItem.variant.id, locationId: f.location?.id ?? '', units: l.quantity }] : [])),
         );
 
-/** Stock that came back: a return puts units on a shelf again, a refund with no restock does not. */
+/** Restock types that are returns of goods that shipped. CANCEL is an item cancelled before it shipped and NO_RESTOCK put nothing back. */
+const RETURNED = new Set(['RETURN', 'LEGACY_RESTOCK']);
+
+/** Stock that came back: a return puts units on a shelf again. */
 const returned = (order: OrderNode): readonly Entry[] =>
   order.refunds.flatMap((r) =>
     r.refundLineItems.nodes.flatMap((l) =>
-      l.restockType !== 'NO_RESTOCK' && l.location !== null && l.lineItem.variant
+      RETURNED.has(l.restockType) && l.location !== null && l.lineItem.variant
         ? [{ variantId: l.lineItem.variant.id, locationId: l.location.id, units: -l.quantity }]
         : [],
     ),
   );
 
 /**
- * Units sold per variant and location. A sale counts when a successful fulfillment ships it, at the location it shipped from.
- * Cancelled orders are skipped; returns are subtracted where they were restocked, never taking a count below zero.
+ * Units sold per variant and location (newest orders first, so a read that stops at the page limit keeps the most recent). A sale counts when a successful fulfillment ships it, at the location it shipped from.
+ * Cancelled orders are skipped; returns of shipped goods are subtracted where they were restocked, never taking a count below zero.
  * A return where nothing was sold is ignored.
  */
 export const tallySales = (orders: readonly OrderNode[]): SalesMap => {

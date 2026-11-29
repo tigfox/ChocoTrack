@@ -198,6 +198,26 @@ describe('handleInventory', () => {
     });
   });
 
+  describe('loadTracked', () => {
+    it('returns the tracked products and their stock', async () => {
+      const out = await handleInventory(routedClient(reportRoutes()), { intent: 'loadTracked' });
+      expect(out.ok && out.tracked?.products.map((p) => p.title)).toEqual(['Rum Caramel']);
+      expect(out.ok && out.tracked?.levels[V]?.[W]).toMatchObject({ available: 80 });
+    });
+    it('returns nothing when no product is flagged, without reading levels', async () => {
+      const client = routedClient(reportRoutes({ 'query FlaggedProducts': { products: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } } }));
+      const out = await handleInventory(client, { intent: 'loadTracked' });
+      expect(out.ok && out.tracked).toEqual({ products: [], levels: {} });
+      expect(client.calls.some((c) => c.query.includes('TrackedLevels'))).toBe(false);
+    });
+    it('fails with a message when the read fails', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const out = await handleInventory(routedClient(reportRoutes({ 'query FlaggedProducts': new ShopifyApiError('Throttled') })), { intent: 'loadTracked' });
+      expect(out.ok).toBe(false);
+      vi.restoreAllMocks();
+    });
+  });
+
   describe('loadForecasts', () => {
     afterEach(() => vi.unstubAllEnvs());
     const predictiveOn = { 'query SourceLocations': { currentAppInstallation: { metafield: { value: JSON.stringify([W]) }, predictive: { value: JSON.stringify({ enabledLocationIds: [M] }) } } } };
@@ -258,6 +278,17 @@ describe('handleInventory', () => {
       vi.useRealTimers();
       expect(out).toMatchObject({ ok: true, created: [{ originId: W, destinationId: M }] });
       expect(client.calls.some((c) => c.query.includes('SalesHistory'))).toBe(true); // creating drafts asks for the forecast
+    });
+    it('says so in the answer when sales could not be read while creating, so the drafts use the plain rule', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const on = {
+        'query SourceLocations': { currentAppInstallation: { metafield: { value: JSON.stringify([W]) }, predictive: { value: JSON.stringify({ enabledLocationIds: [M] }) } } },
+        'query SalesHistory': new ShopifyApiError('Access denied for orders field. Required access: `read_orders` access scope.'),
+        'query ShopTimeZone': { shop: { ianaTimezone: 'UTC' } },
+      };
+      const out = await handleInventory(routedClient(reportRoutes({ ...on, 'mutation CreateDraftTransfer': created })), { intent: 'createTransfers', key: KEY });
+      expect(out).toMatchObject({ ok: true, message: expect.stringContaining('plain minimums and maximums') });
+      vi.restoreAllMocks();
     });
     it('ships in the pack size of the saved group the variant is in', async () => {
       const wide = productNode({ [W]: { min: 0, max: 1000 }, [M]: { min: 10, max: 330 } });

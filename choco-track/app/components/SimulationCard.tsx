@@ -1,13 +1,16 @@
 import { useState } from "react";
 import type { SimulationSettings } from "../domain/simulation";
+import type { TrackedState } from "../hooks/useTrackedProducts";
 import { postInventory } from "../lib/postInventory";
 import { rateLabel, rateOptionValue, RATE_VALUES, ratesFor, simulationChanged, USE_DEFAULT, withRate } from "../lib/simulationForm";
 import { fieldChecked, fieldValue } from "../wc";
 import { CollapsibleSection } from "./CollapsibleSection";
 
 interface Props {
-  /** The tracked products, one rate select each. */
-  readonly products: ReadonlyArray<{ readonly id: string; readonly title: string }>;
+  /** The tracked products (one rate select each), read when this card is first opened. */
+  readonly tracked: TrackedState;
+  /** Asks for the tracked products (the card calls it when it is opened). */
+  readonly onOpen: () => void;
   readonly simulation: SimulationSettings;
 }
 
@@ -15,7 +18,8 @@ interface Props {
  * Dev app only (the route does not render it elsewhere, and the server refuses to save without it). Replaces real order
  * history with made-up weekly sales so the Predictive Inventory screens can be tried without sales. Nothing is written to orders.
  */
-export function SimulationCard({ products, simulation }: Props) {
+export function SimulationCard({ tracked, onOpen, simulation }: Props) {
+  const products = tracked.status === "ready" ? tracked.products.map((p) => ({ id: p.id, title: p.title })) : [];
   const [draft, setDraft] = useState<SimulationSettings>(simulation);
   const [saved, setSaved] = useState<SimulationSettings>(simulation);
   const [busy, setBusy] = useState(false);
@@ -25,7 +29,8 @@ export function SimulationCard({ products, simulation }: Props) {
   const save = async () => {
     setBusy(true);
     setMessage(undefined);
-    const toSave = { ...draft, rates: ratesFor(draft.rates, products.map((p) => p.id)) };
+    // Rates of products no longer tracked are dropped, but only once the list is known: an unloaded list must not wipe them.
+    const toSave = tracked.status === "ready" ? { ...draft, rates: ratesFor(draft.rates, products.map((p) => p.id)) } : draft;
     const result = await postInventory({ intent: "saveSimulation", ...toSave });
     setBusy(false);
     setMessage({ ok: result.ok, text: result.message });
@@ -36,7 +41,7 @@ export function SimulationCard({ products, simulation }: Props) {
   };
 
   return (
-    <CollapsibleSection heading="Simulate sales (dev app only)">
+    <CollapsibleSection heading="Simulate sales (dev app only)" onOpen={onOpen}>
       <s-stack gap="base">
         <s-banner tone="warning" heading="Not real sales">
           While this is on, Predictive Inventory ignores real orders and uses the rates below. It never appears in the production app.
@@ -54,7 +59,9 @@ export function SimulationCard({ products, simulation }: Props) {
             <s-option key={r} value={String(r)}>{rateLabel(r)}</s-option>
           ))}
         </s-select>
-        {products.length === 0 && <s-text color="subdued">No tracked products yet.</s-text>}
+        {(tracked.status === "idle" || tracked.status === "loading") && <s-text color="subdued">Loading the tracked products...</s-text>}
+        {tracked.status === "error" && <s-text tone="critical">{`The tracked products could not be loaded, so only the default rate can be set. ${tracked.message}`}</s-text>}
+        {tracked.status === "ready" && products.length === 0 && <s-text color="subdued">No tracked products yet.</s-text>}
         <s-grid gridTemplateColumns="repeat(auto-fit, minmax(240px, 1fr))" gap="base">
           {products.map((p) => (
             <s-select key={p.id} label={p.title} value={rateOptionValue(draft.rates[p.id])} onInput={(e) => setDraft((d) => ({ ...d, rates: withRate(d.rates, p.id, fieldValue(e)) }))}>

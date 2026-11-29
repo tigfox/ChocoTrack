@@ -43,14 +43,15 @@ export const daysUntil = (now: Date, weekday: number, timeZone: string): number 
 };
 
 /**
- * Whole weeks of history to average: the lookback, or fewer when the item has not existed that long.
- * An unknown creation date counts as a full lookback; a future or unreadable one counts as no history.
+ * Weeks of history to average: the lookback, or the item's exact age in weeks when it has not existed that long (sales since it
+ * was created are divided by the time it has existed, not by a rounded-down figure). An unknown creation date counts as a full
+ * lookback; a future or unreadable one counts as no history.
  */
 export const historyWeeks = (createdAt: string | undefined, now: Date, lookbackWeeks: number): number => {
   if (createdAt === undefined) return lookbackWeeks;
   const created = Date.parse(createdAt);
   if (Number.isNaN(created)) return 0;
-  return Math.max(0, Math.min(lookbackWeeks, Math.floor((now.getTime() - created) / WEEK_MS)));
+  return Math.max(0, Math.min(lookbackWeeks, (now.getTime() - created) / WEEK_MS));
 };
 
 export interface ForecastInput {
@@ -62,7 +63,7 @@ export interface ForecastInput {
 
 /** The weekly average and the units expected by the restock day, or undefined when there is too little history to trust. */
 export const forecastFor = ({ units, weeks, days, settings }: ForecastInput): Forecast | undefined => {
-  if (weeks < 1 || weeks < settings.minHistoryWeeks) return undefined;
+  if (weeks <= 0 || weeks < settings.minHistoryWeeks) return undefined;
   const weeklyAvg = Math.max(0, units) / weeks;
   const expected = Math.max(0, Math.ceil((weeklyAvg * days * settings.safetyFactor) / DAYS_IN_WEEK - EPSILON));
   return { weeklyAvg, expected, days };

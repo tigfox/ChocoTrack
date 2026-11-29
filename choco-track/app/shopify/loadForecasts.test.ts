@@ -19,6 +19,16 @@ describe('loadForecasts', () => {
     expect(await loadForecasts(client, [], on, NOW)).toEqual({ forecasts: {} });
     expect(client.calls).toHaveLength(0);
   });
+  it('reads the time zone and the orders at the same time', async () => {
+    const order: string[] = [];
+    const client = routedClient({
+      'query ShopTimeZone': () => (order.push('zone'), { shop: { ianaTimezone: 'UTC' } }),
+      'query SalesHistory': () => (order.push('sales'), page()),
+    });
+    await loadForecasts(client, [variant], on, NOW);
+    expect(order.sort()).toEqual(['sales', 'zone']);
+    expect(client.calls.map((c) => c.query.includes('ShopTimeZone')).indexOf(true)).toBeLessThan(2); // both were sent before either was awaited
+  });
   it('turns sales into forecasts', async () => {
     const client = routedClient({ ...zone, 'query SalesHistory': page() });
     expect(await loadForecasts(client, [variant], on, NOW)).toEqual({ forecasts: { [variant.id]: { [L1]: { weeklyAvg: 10, expected: 8, days: 5 } } } });

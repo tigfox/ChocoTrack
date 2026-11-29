@@ -32,6 +32,8 @@ export type InventoryResponse =
       readonly created?: readonly CreatedTransfer[];
       /** Predictive Inventory forecasts, after a `loadForecasts` request. */
       readonly forecasts?: ForecastMap;
+      /** The tracked products and their stock, after a `loadTracked` request. */
+      readonly tracked?: { readonly products: readonly ReportProduct[]; readonly levels: LevelMap };
       /** Why the forecasts are missing or incomplete (a note for the person), after a `loadForecasts` request. */
       readonly forecastNote?: string;
       /** The setup guide state after a `setup` change. */
@@ -165,6 +167,13 @@ const forecastsIntent = async (client: GraphqlClient): Promise<InventoryResponse
   return { ok: true, message: 'Forecast ready.', forecasts: result.forecasts, ...(result.note ? { forecastNote: result.note } : {}) };
 };
 
+/** The tracked products and their stock, for the Settings cards that need them. Read when those cards are opened. */
+const trackedIntent = async (client: GraphqlClient): Promise<InventoryResponse> => {
+  const products = await loadProducts(client, await findFlaggedProductIds(client));
+  const levels = await loadLevels(client, products.flatMap((p) => p.variants.map((v) => v.id)));
+  return { ok: true, message: 'Loaded.', tracked: { products, levels } };
+};
+
 const NOTHING = 'Nothing to transfer right now.';
 
 /** Never trusts quantities from the browser: the suggestions are recomputed here from fresh Shopify data. */
@@ -201,7 +210,9 @@ const createTransfers = async (client: GraphqlClient, raw: unknown): Promise<Inv
     }
   }
   const noun = created.length === 1 ? 'draft transfer' : 'draft transfers';
-  return { ok: true, message: `Created ${created.length} ${noun} in Shopify. Review ${created.length === 1 ? 'it' : 'them'} and mark ${created.length === 1 ? 'it' : 'them'} ready there.`, created };
+  // The sales are read again here, so say when they could not be used: the drafts may differ from the plan that was shown.
+  const note = report.forecastNote ? ` ${report.forecastNote}` : '';
+  return { ok: true, message: `Created ${created.length} ${noun} in Shopify. Review ${created.length === 1 ? 'it' : 'them'} and mark ${created.length === 1 ? 'it' : 'them'} ready there.${note}`, created };
 };
 
 /** One endpoint for the Inventory screen's changes. The body is untrusted JSON. */
@@ -227,6 +238,8 @@ export const handleInventory = async (client: GraphqlClient, raw: unknown): Prom
         return await setupIntent(client, raw);
       case 'resetSettings':
         return await resetSettings(client, raw);
+      case 'loadTracked':
+        return await trackedIntent(client);
       case 'loadForecasts':
         return await forecastsIntent(client);
       case 'createTransfers':

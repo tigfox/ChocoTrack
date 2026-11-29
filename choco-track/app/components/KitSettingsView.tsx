@@ -9,15 +9,13 @@ import type { PackSizes } from "../domain/packSizes";
 import type { VariantLabel } from "../shopify/variantLabels";
 import type { PredictiveSettings } from "../domain/predictive";
 import type { SimulationSettings } from "../domain/simulation";
-import { InventorySettings, type TrackedProps } from "./InventorySettings";
+import { InventorySettings } from "./InventorySettings";
 
 interface Props {
   readonly workspace: Workspace;
   readonly sourceIds: readonly string[];
   readonly packSizes: PackSizes;
   readonly predictive: PredictiveSettings;
-  /** The tracked products and their stock, for the Tracked products card. */
-  readonly tracked: TrackedProps;
   /** Set only where simulated sales are available (the dev app). */
   readonly simulation?: SimulationSettings;
   readonly labels: Readonly<Record<string, VariantLabel>>;
@@ -25,7 +23,7 @@ interface Props {
   readonly onSettingsReset?: () => Promise<void> | void;
 }
 
-export function KitSettingsView({ workspace, sourceIds, packSizes, predictive, labels, tracked, simulation, onSettingsReset }: Props) {
+export function KitSettingsView({ workspace, sourceIds, packSizes, predictive, labels, simulation, onSettingsReset }: Props) {
   // The source and pack size cards keep their own edits, so they start again from the cleared settings after a reset.
   const [settingsVersion, setSettingsVersion] = useState(0);
   const settingsReset = async () => {
@@ -78,15 +76,14 @@ export function KitSettingsView({ workspace, sourceIds, packSizes, predictive, l
           </s-stack>
         </CollapsibleSection>
         <InventorySettings
+          key={`inventory-${settingsVersion}`}
           locations={workspace.locations}
           collections={workspace.collections}
           sourceIds={sourceIds}
           packSizes={packSizes}
           predictive={predictive}
-          tracked={tracked}
           {...(simulation ? { simulation } : {})}
           labels={labels}
-          version={settingsVersion}
           onReset={settingsReset}
         />
         <LinkKitModal

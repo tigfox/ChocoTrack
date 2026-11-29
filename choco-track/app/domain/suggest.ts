@@ -46,9 +46,19 @@ export interface Shortfall {
   readonly stillLow: boolean;
 }
 
+/** Expected to be below its minimum on the restock day, but already at or above the most the shelf should hold, so nothing can be sent. */
+export interface HeldBack {
+  readonly variantId: string;
+  readonly destinationId: string;
+  /** Units expected to sell by the restock day. */
+  readonly expectedSales: number;
+}
+
 export interface SuggestResult {
   readonly transfers: readonly SuggestedTransfer[];
   readonly shortfalls: readonly Shortfall[];
+  /** Left off when there is nothing to report. */
+  readonly heldBack?: readonly HeldBack[];
 }
 
 interface Give {
@@ -67,6 +77,7 @@ interface Plan {
   readonly surplus: Readonly<Record<string, number>>;
   readonly gives: readonly Give[];
   readonly shortfalls: readonly Shortfall[];
+  readonly heldBack: readonly HeldBack[];
 }
 
 const usableMultiple = (m: number): number => (Number.isInteger(m) && m >= 1 ? m : 1);
@@ -133,6 +144,9 @@ const planVariant = (v: TrackedVariant, input: SuggestInput, destinations: reado
       if (have >= target.min && have - coming >= target.min) return plan;
       const aimed = expected === undefined ? aim(have, target.min, target.max, m) : aimForecast(have, expected, target.min, target.max, m);
       const { quantity: wanted } = aimed;
+      if (expected !== undefined && wanted === 0) {
+        return { ...plan, heldBack: [...plan.heldBack, { variantId: v.id, destinationId, expectedSales: expected }] };
+      }
       const drawn = draw(wanted, plan.surplus, input.sourceIds);
       const received = wanted - drawn.remaining;
       const overMax = aimed.overMax && have + received - coming > target.max;
@@ -155,9 +169,10 @@ const planVariant = (v: TrackedVariant, input: SuggestInput, destinations: reado
           drawn.remaining > 0
             ? [...plan.shortfalls, { variantId: v.id, destinationId, quantity: drawn.remaining, stillLow }]
             : plan.shortfalls,
+        heldBack: plan.heldBack,
       };
     },
-    { surplus: initialSurplus(v, input.levels, input.sourceIds, m), gives: [], shortfalls: [] },
+    { surplus: initialSurplus(v, input.levels, input.sourceIds, m), gives: [], shortfalls: [], heldBack: [] },
   );
 };
 
@@ -186,5 +201,6 @@ export const suggestTransfers = (input: SuggestInput): SuggestResult => {
       return lines.length > 0 ? [{ originId, destinationId, lines }] : [];
     }),
   );
-  return { transfers, shortfalls: plans.flatMap((p) => p.shortfalls) };
+  const heldBack = plans.flatMap((p) => p.heldBack);
+  return { transfers, shortfalls: plans.flatMap((p) => p.shortfalls), ...(heldBack.length > 0 ? { heldBack } : {}) };
 };

@@ -1,11 +1,15 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { DEFAULT_SIMULATION } from "../domain/simulation";
+import type { TrackedState } from "../hooks/useTrackedProducts";
 import { SimulationCard } from "./SimulationCard";
 
 const P1 = "gid://shopify/Product/1";
 const P2 = "gid://shopify/Product/2";
-const products = [{ id: P1, title: "Rum Caramel" }, { id: P2, title: "Haiti" }];
-const render = (over: Partial<Parameters<typeof SimulationCard>[0]> = {}) => renderToStaticMarkup(<SimulationCard products={products} simulation={DEFAULT_SIMULATION} {...over} />);
+const product = (id: string, title: string) => ({ id, title, truncated: false, variants: [] });
+const ready = (...p: ReturnType<typeof product>[]): TrackedState => ({ status: "ready", products: p, levels: {} });
+const both = ready(product(P1, "Rum Caramel"), product(P2, "Haiti"));
+const render = (over: Partial<Parameters<typeof SimulationCard>[0]> = {}) =>
+  renderToStaticMarkup(<SimulationCard tracked={both} onOpen={() => undefined} simulation={DEFAULT_SIMULATION} {...over} />);
 
 describe("SimulationCard", () => {
   it("says it is not real sales and dev only", () => {
@@ -40,6 +44,17 @@ describe("SimulationCard", () => {
     expect(html).not.toContain("cover weeks");
   });
   it("says so when nothing is tracked", () => {
-    expect(render({ products: [] })).toContain("No tracked products yet");
+    expect(render({ tracked: ready() })).toContain("No tracked products yet");
+  });
+  it("waits for the products: a loading line and no product rates, but the default can still be set", () => {
+    for (const tracked of [{ status: "idle" }, { status: "loading" }] as const) {
+      const html = render({ tracked });
+      expect(html).toContain("Loading the tracked products");
+      expect(html).not.toContain('label="Rum Caramel"');
+      expect(html).toContain('label="Rate for products without their own"');
+    }
+  });
+  it("says so when the products could not be read", () => {
+    expect(render({ tracked: { status: "error", message: "Shopify is busy." } })).toContain("could not be loaded, so only the default rate can be set. Shopify is busy.");
   });
 });
