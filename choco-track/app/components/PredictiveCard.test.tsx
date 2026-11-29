@@ -17,10 +17,18 @@ describe("PredictiveCard", () => {
     expect(html).not.toContain('label="Warehouse"');
   });
   it("shows the saved tunables and the saved locations", () => {
-    const html = render({ predictive: { ...DEFAULT_PREDICTIVE, enabledLocationIds: [MK.id], coverWeeks: 5 } });
-    expect(html).toContain('label="Cover (weeks)"');
-    expect(html).toContain('value="5"');
+    const html = render({ predictive: { ...DEFAULT_PREDICTIVE, enabledLocationIds: [MK.id], restockDay: 2, lookbackWeeks: 6 } });
+    expect(html).toContain('label="Lookback (weeks)"');
+    expect(html).toContain('value="6"');
+    expect(html).toMatch(/label="Restock day"[^>]*value="2"/);
     expect(html).toMatch(/label="Market Store"[^>]*checked/);
+  });
+  it("offers every weekday for the restock day, Friday by default, and no cover or cap setting", () => {
+    const html = render();
+    for (const day of ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]) expect(html).toContain(`>${day}</s-option>`);
+    expect(html).toMatch(/label="Restock day"[^>]*value="5"/);
+    expect(html).not.toContain("Cover");
+    expect(html).not.toContain("Cap (");
   });
   it("has Save disabled until something changes", () => {
     expect(render()).toMatch(/<s-button[^>]*disabled[^>]*>Save Predictive Inventory/);

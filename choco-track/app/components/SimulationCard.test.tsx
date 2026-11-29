@@ -33,8 +33,11 @@ describe("SimulationCard", () => {
   it("has Save disabled until something changes", () => {
     expect(render()).toMatch(/<s-button[^>]*disabled[^>]*>Save simulation/);
   });
-  it("explains why a 50% item needs more cover weeks to move", () => {
-    expect(render()).toContain("Raise the cover weeks to see 50% items move too");
+  it("explains that the result depends on the weekday and the one-pack limit", () => {
+    const html = render();
+    expect(html).toContain("depends on the weekday you test on");
+    expect(html).toContain("more than one pack above the maximum");
+    expect(html).not.toContain("cover weeks");
   });
   it("says so when nothing is tracked", () => {
     expect(render({ products: [] })).toContain("No tracked products yet");

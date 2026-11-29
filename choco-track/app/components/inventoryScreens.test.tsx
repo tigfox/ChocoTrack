@@ -160,16 +160,29 @@ describe("SuggestedTransfersModal", () => {
     expect(html).toContain("rounded up to a full box so Market Store stays at its minimum");
     expect(render()).not.toContain("rounded up");
   });
-  it("says when the forecast raised a line, with the weekly sales behind it", () => {
-    const raised = { transfers: [{ originId: W, destinationId: M, lines: [{ variantId: "mini", quantity: 90, predicted: true as const }] }], shortfalls: [] };
-    const forecasts = { mini: { [M]: { weeklyAvg: 19.6, orderUpTo: 94 } } };
-    const html = render({ plan: raised, forecasts });
-    expect(html).toContain("raised for expected sales: about 20 a week");
-    expect(render()).not.toContain("raised for expected sales");
+  const fridayPlan = (line: object) => ({ transfers: [{ originId: W, destinationId: M, lines: [{ variantId: "mini", quantity: 24, ...line }] }], shortfalls: [] });
+  it("says when an item is included only because it is expected to fall below its minimum by the restock day", () => {
+    const html = render({ plan: fridayPlan({ projected: true, expectedSales: 9 }), restockDay: "Friday" });
+    expect(html).toContain("expected to be below the minimum by Friday: about 9 sold by then");
+    expect(html).toContain("1 item is included because it is expected to fall below the minimum by Friday.");
+    expect(render()).not.toContain("expected to be below the minimum");
   });
-  it("shows why Predictive Inventory was not used when it could not read sales", () => {
-    expect(render({ forecastNote: "Predictive Inventory is on, but sales history could not be read." })).toContain("sales history could not be read");
-    expect(render()).not.toContain("Predictive Inventory is on");
+  it("counts several projected items in the banner", () => {
+    const two = { transfers: [{ originId: W, destinationId: M, lines: [{ variantId: "mini", quantity: 24, projected: true as const }, { variantId: "full", quantity: 12, projected: true as const }] }], shortfalls: [] };
+    expect(render({ plan: two, restockDay: "Friday" })).toContain("2 items are included because they are expected to fall below the minimum by Friday.");
+  });
+  it("says when a line still leaves the item below its minimum on the restock day", () => {
+    const html = render({ plan: fridayPlan({ shortByDeadline: true }), restockDay: "Thursday" });
+    expect(html).toContain("will still be below the minimum on Thursday");
+  });
+  it("shows the forecast is being read, and holds back creating drafts until it arrives", () => {
+    const loading = render({ forecastLoading: true, restockDay: "Friday" });
+    expect(loading).toContain("Reading recent sales to forecast what each location will sell by Friday");
+    expect(loading).not.toContain("at or above its minimum");
+    expect(loading).toMatch(/<s-button[^>]*disabled[^>]*>Create draft in Shopify/);
+    expect(loading).toMatch(/<s-button[^>]*disabled[^>]*>Create all/);
+    expect(render({ restockDay: "Friday" })).not.toContain("Reading recent sales");
+    expect(render({ restockDay: "Friday" })).not.toMatch(/<s-button[^>]*disabled[^>]*>Create draft in Shopify/);
   });
   it("tells people quantities follow the pack sizes from Settings", () => {
     expect(render()).toContain("Quantities follow the pack sizes on the Settings page");

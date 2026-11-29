@@ -42,9 +42,10 @@ export function SimulationCard({ products, simulation }: Props) {
           While this is on, Predictive Inventory ignores real orders and uses the rates below. It never appears in the production app.
         </s-banner>
         <s-paragraph color="subdued">
-          Each week a product sells its rate times each location&apos;s maximum (50% of a maximum of 40 is 20 a week). Predictive Inventory must be switched on for a
-          location, and the effect shows in Suggest transfers on the Inventory page. A forecast only raises a fill-up level when weekly sales times the cover weeks is
-          more than the maximum, so at 2 cover weeks a 50% item just reaches its maximum and a 90% item goes above it. Raise the cover weeks to see 50% items move too.
+          Each week a product sells its rate times each location&apos;s maximum (50% of a maximum of 40 is 20 a week), spread evenly over the week. Predictive
+          Inventory must be switched on for a location; the effect shows in Suggest transfers on the Inventory page. An item is included when its stock minus the
+          sales expected before the restock day falls below its minimum, so the result depends on the weekday you test on: the day before the restock day only a
+          fast seller is included, a few days earlier more are. Nothing is ever sent more than one pack above the maximum.
         </s-paragraph>
         {message && <s-banner tone={message.ok ? "success" : "critical"}>{message.text}</s-banner>}
         <s-checkbox label="Simulate sales" checked={draft.enabled} onChange={(e) => setDraft((d) => ({ ...d, enabled: fieldChecked(e) }))} />

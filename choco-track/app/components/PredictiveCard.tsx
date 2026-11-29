@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { PREDICTIVE_LIMITS, type PredictiveSettings } from "../domain/predictive";
+import { PREDICTIVE_LIMITS, WEEKDAYS, type PredictiveSettings } from "../domain/predictive";
 import type { Location } from "../domain/types";
 import { postInventory } from "../lib/postInventory";
 import { draftChanged, fromDraft, setLocation, toDraft, type PredictiveDraft } from "../lib/predictiveForm";
@@ -13,14 +13,12 @@ interface Props {
   readonly predictive: PredictiveSettings;
 }
 
-type NumberKey = "lookbackWeeks" | "coverWeeks" | "safetyFactor" | "minHistoryWeeks" | "capMultiple";
+type NumberKey = "lookbackWeeks" | "safetyFactor" | "minHistoryWeeks";
 
 const FIELDS: ReadonlyArray<{ key: NumberKey; label: string; details: string; min: number; max?: number; step: number }> = [
   { key: "lookbackWeeks", label: "Lookback (weeks)", details: "Weeks of past sales averaged.", ...PREDICTIVE_LIMITS.lookbackWeeks, step: 1 },
-  { key: "coverWeeks", label: "Cover (weeks)", details: "Weeks of expected sales to stock up to.", ...PREDICTIVE_LIMITS.coverWeeks, step: 1 },
-  { key: "safetyFactor", label: "Safety factor", details: "Multiplies expected sales. 1.2 adds a 20% buffer.", ...PREDICTIVE_LIMITS.safetyFactor, step: 0.1 },
+  { key: "safetyFactor", label: "Safety factor", details: "Multiplies the expected sales. 1.2 adds a 20% buffer.", ...PREDICTIVE_LIMITS.safetyFactor, step: 0.1 },
   { key: "minHistoryWeeks", label: "Minimum history (weeks)", details: "Newer items than this get no forecast.", min: 1, step: 1 },
-  { key: "capMultiple", label: "Cap (times the maximum)", details: "A forecast never fills past this multiple of the maximum.", ...PREDICTIVE_LIMITS.capMultiple, step: 0.5 },
 ];
 
 /** Turns on Predictive Inventory per location and sets the numbers the forecast uses. */
@@ -47,8 +45,9 @@ export function PredictiveCard({ locations, sourceIds, predictive }: Props) {
     <CollapsibleSection heading="Predictive Inventory">
       <s-stack gap="base">
         <s-paragraph color="subdued">
-          Where this is on, a suggested transfer fills a location up to the sales it expects (its average weekly sales times the cover weeks) when that is more than the
-          maximum. A location is still only restocked once it is below its minimum. Sales come from fulfilled orders at that location.
+          Every location should be stocked between its minimum and maximum on the restock day. Where this is on, a suggested transfer also includes items expected to
+          fall below their minimum by then, using the average weekly sales at that location (spread evenly over the week), and aims for the maximum on that day. It never
+          puts an item more than one pack above its maximum. Sales come from fulfilled orders, and are read only when you open Suggest transfers.
         </s-paragraph>
         {message && <s-banner tone={message.ok ? "success" : "critical"}>{message.text}</s-banner>}
         <s-stack gap="small-200">
@@ -63,6 +62,11 @@ export function PredictiveCard({ locations, sourceIds, predictive }: Props) {
             />
           ))}
         </s-stack>
+        <s-select label="Restock day" details="The day every location should be stocked by. On that day itself, plans are for the next one." value={draft.restockDay} onInput={(e) => setDraft((d) => ({ ...d, restockDay: fieldValue(e) }))}>
+          {WEEKDAYS.map((name, i) => (
+            <s-option key={name} value={String(i)}>{name}</s-option>
+          ))}
+        </s-select>
         <s-grid gridTemplateColumns="repeat(auto-fit, minmax(180px, 1fr))" gap="base">
           {FIELDS.map((f) => (
             <s-number-field

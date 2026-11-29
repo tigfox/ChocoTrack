@@ -132,12 +132,13 @@ describe('parseResetInput', () => {
 });
 
 describe('parsePredictiveInput', () => {
-  const body = { enabledLocationIds: [L1, L2], lookbackWeeks: 4, coverWeeks: 2, safetyFactor: 1.2, minHistoryWeeks: 2, capMultiple: 2 };
+  const body = { enabledLocationIds: [L1, L2], lookbackWeeks: 4, restockDay: 5, safetyFactor: 1.2, minHistoryWeeks: 2 };
   it('accepts valid settings', () => {
     expect(parsePredictiveInput(body)).toEqual({ ok: true, value: { predictive: body } });
     expect(parsePredictiveInput({ ...body, enabledLocationIds: [] })).toMatchObject({ ok: true });
   });
   it('explains an out of range number', () => {
+    expect(parsePredictiveInput({ ...body, restockDay: 9 })).toEqual({ ok: false, error: expect.stringContaining('day of the week') });
     expect(parsePredictiveInput({ ...body, lookbackWeeks: 12 })).toEqual({ ok: false, error: expect.stringContaining('Lookback') });
     expect(parsePredictiveInput({ ...body, minHistoryWeeks: 5 })).toEqual({ ok: false, error: expect.stringContaining('Minimum history') });
   });
@@ -147,7 +148,7 @@ describe('parsePredictiveInput', () => {
     ['a bad location id', { ...body, enabledLocationIds: [V] }],
     ['a repeated location', { ...body, enabledLocationIds: [L1, L1] }],
     ['too many locations', { ...body, enabledLocationIds: Array.from({ length: 51 }, (_, i) => `gid://shopify/Location/${i + 1}`) }],
-    ['a number sent as text', { ...body, coverWeeks: '2' }],
+    ['a number sent as text', { ...body, restockDay: '5' }],
     ['a missing number', { ...body, safetyFactor: undefined }],
   ])('rejects %s', (_n, raw) => expect(parsePredictiveInput(raw)).toMatchObject({ ok: false }));
 });

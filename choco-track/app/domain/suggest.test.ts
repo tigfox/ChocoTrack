@@ -256,53 +256,74 @@ describe('suggestTransfers in multiples', () => {
   });
 });
 
-describe('suggestTransfers with a forecast (orderUpTo)', () => {
-  const raised = (level: number | undefined) => (variantId: string, locationId: string) => (variantId === 'v' && locationId === MK ? level : undefined);
+describe('suggestTransfers with a forecast (expected sales by the restock day)', () => {
+  // min 10, max 30, packs of 12. Today is three days before the restock day.
+  const v = variant('v', { [WH]: { min: 0, max: 1000 }, [MK]: { min: 10, max: 30 } });
+  const expecting = (expected: number | undefined) => (variantId: string, locationId: string) => (variantId === 'v' && locationId === MK ? expected : undefined);
+  const run = (have: number, expected: number | undefined, over: Partial<SuggestInput> = {}) =>
+    suggestTransfers(input({ variants: [v], levels: { v: { [WH]: lvl(900), [MK]: lvl(have) } }, multipleOf: () => 12, expectedSales: expecting(expected), ...over }));
+  const lines = (r: ReturnType<typeof run>) => r.transfers[0]?.lines;
 
-  it('fills up to the raised level instead of the maximum and marks the line predicted', () => {
-    const r = suggestTransfers(input({ orderUpTo: raised(100) }));
-    expect(r.transfers[0]?.lines).toEqual([{ variantId: 'v', quantity: 88, predicted: true }]); // 100 - 12
+  it('includes an item above its minimum that is expected to fall below it by the restock day', () => {
+    // 14 on hand, 9 to sell: 5 on Friday, below 10. ideal 30+9=39, ceiling 30+12=42, so 24 (two packs) -> 38 now, 29 on Friday.
+    expect(lines(run(14, 9))).toEqual([{ variantId: 'v', quantity: 24, projected: true, expectedSales: 9 }]);
   });
 
-  it('changes nothing when the level is at or below the maximum, or missing', () => {
-    const plain = suggestTransfers(input());
-    expect(suggestTransfers(input({ orderUpTo: raised(60) }))).toEqual(plain);
-    expect(suggestTransfers(input({ orderUpTo: raised(30) }))).toEqual(plain);
-    expect(suggestTransfers(input({ orderUpTo: raised(undefined) }))).toEqual(plain);
+  it('leaves out an item that stays at or above its minimum through the restock day', () => {
+    expect(run(20, 5)).toEqual({ transfers: [], shortfalls: [] }); // 15 on Friday
+    expect(run(20, 10)).toEqual({ transfers: [], shortfalls: [] }); // exactly 10 on Friday is enough
+    expect(run(20, 0)).toEqual({ transfers: [], shortfalls: [] });
   });
 
-  it('still only transfers when the destination is below its minimum', () => {
-    const r = suggestTransfers(input({ levels: { v: { [WH]: lvl(420), [MK]: lvl(20) } }, orderUpTo: raised(100) }));
-    expect(r).toEqual({ transfers: [], shortfalls: [] });
+  it('still includes an item that is below its minimum now, aiming for the maximum on the restock day', () => {
+    // 4 on hand, 9 to sell: 24 puts 28 on the shelf and 19 on Friday. Not marked projected: it is low now.
+    expect(lines(run(4, 9))).toEqual([{ variantId: 'v', quantity: 24, expectedSales: 9 }]);
   });
 
-  it('counts incoming stock and drafts against the raised level', () => {
-    const r = suggestTransfers(input({ levels: { v: { [WH]: lvl(900), [MK]: lvl(12, 8) } }, pending: { v: { [MK]: 2 } }, orderUpTo: raised(100) }));
-    expect(r.transfers).toEqual([]); // 12 + 8 + 2 = 22, above the minimum of 20
-    const low = suggestTransfers(input({ levels: { v: { [WH]: lvl(900), [MK]: lvl(12, 2) } }, pending: { v: { [MK]: 2 } }, orderUpTo: raised(100) }));
-    expect(low.transfers[0]?.lines[0]?.quantity).toBe(84); // 100 - 16
+  it('never goes more than one pack above the maximum when it arrives', () => {
+    const one = run(14, 9, { multipleOf: () => 1 }); // ceiling 31
+    expect(lines(one)).toEqual([{ variantId: 'v', quantity: 17, projected: true, expectedSales: 9 }]); // 14 + 17 = 31
+    expect(14 + (lines(one)?.[0]?.quantity ?? 0)).toBeLessThanOrEqual(30 + 1);
   });
 
-  it('keeps the source at its own minimum and reports the rest as a shortfall', () => {
-    const r = suggestTransfers(input({ levels: { v: { [WH]: lvl(330), [MK]: lvl(12) } }, orderUpTo: raised(100) }));
-    expect(r.transfers[0]?.lines).toEqual([{ variantId: 'v', quantity: 30 }]); // WH has 30 above 300; 42 is still under the plain maximum, so not predicted
-    expect(r.shortfalls).toEqual([{ variantId: 'v', destinationId: MK, quantity: 58, stillLow: false }]);
+  it('adds one pack when rounding down would leave it below the minimum on the restock day, if the ceiling allows', () => {
+    const small = variant('v', { [WH]: { min: 0, max: 1000 }, [MK]: { min: 12, max: 15 } });
+    // have 5, 8 to sell, ideal 23, ceiling 25, floor to 10 -> 7 on Friday < 12, so add a pack: 20 -> 25 now, 17 on Friday.
+    const r = suggestTransfers(input({ variants: [small], levels: { v: { [WH]: lvl(900), [MK]: lvl(5) } }, multipleOf: () => 10, expectedSales: expecting(8) }));
+    expect(lines(r)).toEqual([{ variantId: 'v', quantity: 20, overMax: true, expectedSales: 8 }]);
   });
 
-  it('rounds to whole packs against the raised level', () => {
-    const r = suggestTransfers(input({ multipleOf: () => 12, orderUpTo: raised(100) }));
-    expect(r.transfers[0]?.lines).toEqual([{ variantId: 'v', quantity: 84, predicted: true }]); // floor(88/12)*12
+  it('says so when the ceiling stops it reaching the minimum on the restock day', () => {
+    // have 0, 30 to sell: ceiling 42 allows 36, which leaves 6 on Friday, below 10; one more pack would pass the ceiling.
+    expect(lines(run(0, 30))).toEqual([{ variantId: 'v', quantity: 36, expectedSales: 30, shortByDeadline: true }]);
   });
 
-  it('marks only the lines the forecast made bigger', () => {
-    // 60 - 12 = 48 is a whole multiple of 12 either way, so the raised level adds nothing at multiples of 12 up to 72.
-    const r = suggestTransfers(input({ multipleOf: () => 12, orderUpTo: raised(66) }));
-    expect(r.transfers[0]?.lines).toEqual([{ variantId: 'v', quantity: 48 }]); // floor(54/12)*12 = 48
+  it('sends nothing when the item is already at the ceiling, however fast it sells', () => {
+    expect(run(45, 40)).toEqual({ transfers: [], shortfalls: [] });
   });
 
-  it('flags a round-up past the raised level as overMax', () => {
-    const r = suggestTransfers(input({ levels: { v: { [WH]: lvl(900), [MK]: lvl(5) } }, multipleOf: () => 100, orderUpTo: raised(70) }));
-    expect(r.transfers[0]?.lines[0]).toEqual({ variantId: 'v', quantity: 100, overMax: true, predicted: true }); // 70-5=65 -> 0, below min -> ceil(15/100)*100
+  it('counts incoming stock and drafts as already on the way', () => {
+    // 8 + 12 incoming = 20, 9 to sell: 11 on Friday, enough.
+    expect(run(8, 9, { levels: { v: { [WH]: lvl(900), [MK]: lvl(8, 12) } } }).transfers).toEqual([]);
+    // 14 + a draft of 4 = 18, 9 to sell: 9 on Friday, short. ideal 39: floor(21/12)*12 = 12 -> 21 on Friday.
+    expect(lines(run(14, 9, { pending: { v: { [MK]: 4 } } }))).toEqual([{ variantId: 'v', quantity: 12, projected: true, expectedSales: 9 }]);
+  });
+
+  it('keeps the source at its own minimum and measures the shortfall on the restock day', () => {
+    const thin = variant('v', { [WH]: { min: 900, max: 1000 }, [MK]: { min: 10, max: 30 } });
+    const base = { variants: [thin], multipleOf: () => 1, expectedSales: expecting(9) };
+    // WH has 5 above its minimum: it gives 5 to a store with 14, leaving 19 now and 10 on Friday: enough, so no shortfall flag on the line.
+    const enough = suggestTransfers(input({ ...base, levels: { v: { [WH]: lvl(905), [MK]: lvl(14) } } }));
+    expect(lines(enough)).toEqual([{ variantId: 'v', quantity: 5, projected: true, expectedSales: 9 }]);
+    expect(enough.shortfalls).toEqual([{ variantId: 'v', destinationId: MK, quantity: 12, stillLow: false }]);
+    // WH has 2 above: 16 now, 7 on Friday: still short.
+    const short = suggestTransfers(input({ ...base, levels: { v: { [WH]: lvl(902), [MK]: lvl(14) } } }));
+    expect(lines(short)).toEqual([{ variantId: 'v', quantity: 2, projected: true, expectedSales: 9, shortByDeadline: true }]);
+    expect(short.shortfalls[0]).toMatchObject({ stillLow: true });
+  });
+
+  it('behaves exactly as before at a location with no forecast', () => {
+    expect(run(14, undefined)).toEqual(suggestTransfers(input({ variants: [v], levels: { v: { [WH]: lvl(900), [MK]: lvl(14) } }, multipleOf: () => 12 })));
+    expect(run(4, undefined).transfers[0]?.lines).toEqual([{ variantId: 'v', quantity: 24 }]); // floor(26/12)*12, within the maximum
   });
 });
-

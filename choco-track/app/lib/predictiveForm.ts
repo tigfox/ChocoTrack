@@ -4,28 +4,26 @@ import { validatePredictive, type PredictiveSettings } from '../domain/predictiv
 export interface PredictiveDraft {
   readonly enabledLocationIds: readonly string[];
   readonly lookbackWeeks: string;
-  readonly coverWeeks: string;
+  readonly restockDay: string;
   readonly safetyFactor: string;
   readonly minHistoryWeeks: string;
-  readonly capMultiple: string;
 }
 
 export const toDraft = (s: PredictiveSettings): PredictiveDraft => ({
   enabledLocationIds: s.enabledLocationIds,
   lookbackWeeks: String(s.lookbackWeeks),
-  coverWeeks: String(s.coverWeeks),
+  restockDay: String(s.restockDay),
   safetyFactor: String(s.safetyFactor),
   minHistoryWeeks: String(s.minHistoryWeeks),
-  capMultiple: String(s.capMultiple),
 });
 
-const NUMBERS = ['lookbackWeeks', 'coverWeeks', 'safetyFactor', 'minHistoryWeeks', 'capMultiple'] as const;
+const NUMBERS = ['lookbackWeeks', 'restockDay', 'safetyFactor', 'minHistoryWeeks'] as const;
 
 /** A blank or unreadable number is an error, never a silent zero. */
 export const fromDraft = (d: PredictiveDraft): { ok: true; settings: PredictiveSettings } | { ok: false; error: string } => {
   const parsed = NUMBERS.map((k) => (d[k].trim() === '' ? Number.NaN : Number(d[k])));
-  const [lookbackWeeks = Number.NaN, coverWeeks = Number.NaN, safetyFactor = Number.NaN, minHistoryWeeks = Number.NaN, capMultiple = Number.NaN] = parsed;
-  const settings: PredictiveSettings = { enabledLocationIds: d.enabledLocationIds, lookbackWeeks, coverWeeks, safetyFactor, minHistoryWeeks, capMultiple };
+  const [lookbackWeeks = Number.NaN, restockDay = Number.NaN, safetyFactor = Number.NaN, minHistoryWeeks = Number.NaN] = parsed;
+  const settings: PredictiveSettings = { enabledLocationIds: d.enabledLocationIds, lookbackWeeks, restockDay, safetyFactor, minHistoryWeeks };
   const error = validatePredictive(settings);
   return error ? { ok: false, error } : { ok: true, settings };
 };

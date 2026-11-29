@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRevalidator } from "react-router";
+import type { ForecastMap } from "../domain/forecast";
+import { WEEKDAYS } from "../domain/predictive";
 import { resolveSetup, type SetupAction } from "../domain/setup";
 import { isMonitored, lowSummary, productsWithoutTargets } from "../domain/tracking";
 import { notifyAlertsChanged } from "../lib/alertsChanged";
@@ -7,6 +9,7 @@ import { browserStorage } from "../lib/browserStorage";
 import type { CreatedTransfer, InventoryResponse } from "../lib/handleInventory";
 import { planTransfers } from "../lib/planTransfers";
 import { postInventory } from "../lib/postInventory";
+import { requestForecasts } from "../lib/requestForecasts";
 import { readPreferences, writePreferences } from "../lib/preferences";
 import { buildReportGroups, limitGroups } from "../lib/reportRows";
 import { setupFacts } from "../lib/setupFacts";
@@ -58,6 +61,11 @@ function LoadedInventory({ report, shopHandle, refreshing, onRefresh }: LoadedPr
   const [limit, setLimit] = useState(ROW_PAGE);
   const [notice, setNotice] = useState<{ tone: "success" | "critical"; text: string } | undefined>();
   const [transfersOpen, setTransfersOpen] = useState(false);
+  // Sales are read only when Suggest transfers is opened (an orders read is the expensive part), then kept until Refresh.
+  const [forecasts, setForecasts] = useState<ForecastMap>({});
+  const [forecastNote, setForecastNote] = useState<string | undefined>();
+  const [forecastStatus, setForecastStatus] = useState<"idle" | "loading" | "done">("idle");
+  const predictiveOn = report.predictive.enabledLocationIds.length > 0;
   const [storedSetup, setStoredSetup] = useState(report.setup);
   // The setup state the last report carried. A report that carries the same one is not news, so a slow older response
   // cannot undo what a button press just saved.
@@ -79,6 +87,23 @@ function LoadedInventory({ report, shopHandle, refreshing, onRefresh }: LoadedPr
   }, [report]);
 
   useEffect(() => {
+    if (!transfersOpen || !predictiveOn || forecastStatus !== "idle") return;
+    setForecastStatus("loading");
+    void requestForecasts(postInventory).then((result) => {
+      setForecasts(result.forecasts);
+      setForecastNote(result.note);
+      setForecastStatus("done");
+    });
+  }, [transfersOpen, predictiveOn, forecastStatus]);
+
+  const refresh = () => {
+    setForecasts({});
+    setForecastNote(undefined);
+    setForecastStatus("idle");
+    onRefresh();
+  };
+
+  useEffect(() => {
     setHiddenIds(readPreferences(browserStorage()).hiddenLocationIds ?? []);
   }, []);
 
@@ -98,8 +123,8 @@ function LoadedInventory({ report, shopHandle, refreshing, onRefresh }: LoadedPr
   const summary = lowSummary(variants.filter(isMonitored), levels, pending);
   const needTargets = productsWithoutTargets(products);
   const plan = useMemo(
-    () => planTransfers({ products, levels, pending, sourceIds: report.sourceIds, locations: report.locations, packSizes: report.packSizes, forecasts: report.forecasts }),
-    [products, levels, pending, report.sourceIds, report.locations, report.packSizes, report.forecasts],
+    () => planTransfers({ products, levels, pending, sourceIds: report.sourceIds, locations: report.locations, packSizes: report.packSizes, forecasts }),
+    [products, levels, pending, report.sourceIds, report.locations, report.packSizes, forecasts],
   );
   const truncated = products.filter((p) => p.truncated);
 
@@ -133,7 +158,7 @@ function LoadedInventory({ report, shopHandle, refreshing, onRefresh }: LoadedPr
           {`Suggest transfers (${plan.transfers.length})`}
         </s-button>
       )}
-      <s-button slot="secondary-actions" loading={refreshing} onClick={onRefresh}>Refresh</s-button>
+      <s-button slot="secondary-actions" loading={refreshing} onClick={refresh}>Refresh</s-button>
 
       <s-stack gap="base">
         {notice && (
@@ -234,8 +259,9 @@ function LoadedInventory({ report, shopHandle, refreshing, onRefresh }: LoadedPr
         locations={report.locations}
         variants={variants}
         hasSources={report.sourceIds.length > 0}
-        forecasts={report.forecasts}
-        {...(report.forecastNote ? { forecastNote: report.forecastNote } : {})}
+        {...(predictiveOn ? { restockDay: WEEKDAYS[report.predictive.restockDay] ?? "the restock day" } : {})}
+        forecastLoading={forecastStatus === "loading"}
+        {...(forecastNote ? { forecastNote } : {})}
         shopHandle={shopHandle}
         onClose={() => setTransfersOpen(false)}
         onCreate={createTransfers}

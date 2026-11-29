@@ -1,6 +1,6 @@
 # Predictive Inventory (plan)
 
-Branch: `feat/predictive-inventory` (from `main` after PR #31). Status: **built 2026-11-29 on this branch (P0-P5), waiting for review, then a dev-app browser test.** Written 2026-11-28.
+Branch: `feat/predictive-inventory` (from `main` after PR #31). Status: **built 2026-11-29 on this branch (P0-P5 and Revision 2), waiting for review, then a dev-app browser test.** Written 2026-11-28.
 
 ## Goal
 
@@ -17,7 +17,7 @@ Use each tracked item's recent **consumption** (sales) at a location to raise th
 | Where it applies | **Per location, with a toggle on Settings** that turns Predictive Inventory on for that location. Sources keep today's surplus rule. |
 | Settings | New tunables, and the inventory settings are **combined into one section** (see Settings). |
 
-## The calculation
+## The calculation (first version, superseded by Revision 2 below)
 
 Pure functions in a new `app/domain/forecast.ts`, written test-first.
 
@@ -129,3 +129,71 @@ Process rules: tests first for every phase, 80% coverage gate stays, immutable d
 - [ ] Kits: sales of a sampler kit consume minis through assembly, not directly. Out of scope now; revisit if mini forecasts look low.
 - [ ] Items that sell only seasonally: a 4-week mean will lag. Accepted for now (plain mean was the choice).
 - [ ] Whether the Inventory screen should also show the weekly average and projected level per item (display only). Not in this plan; ask after P5.
+
+## Revision 2: the Friday restock rule (built 2026-11-29)
+
+**Supersedes** "The calculation", the cover-weeks and cap tunables, and the "trigger is unchanged" decision.
+
+### The rule, in the store's words
+A retail location must be stocked **between its minimum and its maximum every Friday**. So a transfer draft includes an item if it is **below its minimum now**, or is **expected to fall below its minimum by Friday** because of sales. Quantities aim for the **maximum on Friday**, and an item is **never put more than one pack size above its maximum**.
+
+### Definitions (per variant, per destination location where Predictive Inventory is on)
+- `have` = available + incoming + quantity in open drafts (as today).
+- `deadline` = the next restock day (Friday) in the **store's time zone**; `days` = whole days from today to it.
+- `expected` = `ceil(weeklyAvg * days / 7 * safetyFactor)`: units expected to sell between now and the deadline. `weeklyAvg` is still units sold over the lookback divided by its weeks (the plain mean).
+- `projected` = `have - expected`: the stock expected on the deadline if nothing is sent.
+- `m` = the variant's pack size.
+
+### Which items are included
+Included when `have < min` **or** `projected < min`. Predictive off at that location: only `have < min`, exactly as today. An item with no history or no sales is judged on `have` alone.
+
+### How much
+1. Ideal on-hand after the transfer, `ideal = max + expected` (so it sells down to the maximum by Friday).
+2. Ceiling, `ceiling = max + m`: **the on-hand level right after arrival never goes above this** (one pack over the maximum, no more).
+3. `target = min(ideal, ceiling)`; `q = floor((target - have) / m) * m`.
+4. If after `q` the Friday level `have + q - expected` is still below `min`, add one pack **if** that stays at or under the ceiling; if it cannot, flag the line "will still be below the minimum on Friday" and report it as a shortfall.
+5. Sources unchanged: they never give more than they hold above their own minimum; whatever cannot be covered is a shortfall.
+
+Worked example (pack 12, min 10, max 30, sells 20 a week, today is Tuesday so `days` = 3, `expected` = 9, have 14): `projected` = 5, below 10, so it is **included** although 14 is above the minimum. `ideal` = 39, `ceiling` = 42, `target` = 39, `q` = floor(25 / 12) * 12 = 24; on-hand 38 on arrival, 29 on Friday. Without the rule nothing would be drafted.
+
+### What changes
+| Area | Change |
+|---|---|
+| `domain/forecast.ts` | A forecast becomes `{ weeklyAvg, expected, days }` (units expected by the deadline), not `orderUpTo`. New pure `daysUntil(now, weekday, timeZone)`. `historyWeeks`, `minHistoryWeeks`, tallying unchanged |
+| `domain/suggest.ts` | The `orderUpTo` hook becomes `expectedSales(variantId, locationId)`. New inclusion test (`have < min \|\| have - expected < min`), the target and ceiling above, and a line `reason`: `low` (below min now) or `projected` (will be by Friday). `aim()` is replaced for predictive locations; the plain path is untouched |
+| Tunables (`domain/predictive.ts`) | **Remove** cover weeks and cap multiple (the pack-size ceiling replaces the cap). **Add** restock day (default Friday). Keep lookback 4, safety factor 1.0, minimum history 2. Old saved values are ignored and defaulted |
+| Time zone | Read the shop's IANA time zone (`shop { ianaTimezone }`, no new scope) so "today" and "Friday" are the store's, not the server's |
+| Settings > Predictive Inventory | Restock day select replaces Cover and Cap; the explanation text describes the Friday rule |
+| Suggested transfers | Line wording: "below the minimum now", or "expected to be below the minimum by Friday (about N sold by then)". A line that cannot reach the minimum by Friday says so |
+| Simulate sales | Same rates (percent of maximum a week); its text is rewritten for the Friday rule. Effect depends on the weekday it is tested on, so show "days to Friday" on the card |
+| Docs, `inventory_tracker.md`, README | Rewrite the rule description |
+
+### Phases (tests first, same branch)
+| Phase | Work |
+|---|---|
+| R1 | `daysUntil` and the new forecast (`expected`) with tests: every weekday, a Friday, month/year ends, a time zone ahead of and behind UTC around midnight |
+| R2 | `suggest.ts`: inclusion, target/ceiling, pack rounding, the "add one pack" step, shortfall wording, and that predictive-off locations behave exactly as before (existing tests unchanged) |
+| R3 | Settings: new tunable set and validation, parser migration, form, card text; `planTransfers` and `loadForecasts` wiring; simulation text |
+| R4 | Suggested transfers wording and the shortfall line; render tests |
+| R5 | Docs, review, then a dev-app browser check on a few different weekdays (the result depends on the day) |
+
+### Decisions (confirmed 2026-11-29)
+1. On the restock day itself the target is next week's; the **day is a setting** (default Friday).
+2. One restock day per store.
+3. Sales are spread evenly over the week (weekends are busier in retail; not modelled yet).
+4. The one-pack ceiling applies to stock on arrival.
+5. No "low by Friday" mark on the Inventory page. **Sales history is read only when asked** (opening Suggest transfers or creating drafts), kept until Refresh, because it is network-expensive. The button shows the count from current stock only.
+6. Predictive stays per location, off by default.
+
+### Assumptions as first written
+1. **On a Friday**, the target is **next** Friday (7 days), since a draft made on Friday cannot arrive for today. (The alternative is to treat today as the deadline, which makes today's stock the only thing that matters.)
+2. **One restock day per store**, not per location, and it is a setting (default Friday).
+3. **Transfers arrive before the deadline** and sales between now and the deadline are the plain weekly mean spread evenly across days. No weekday pattern (a busy Saturday is not modelled).
+4. The **ceiling counts stock on arrival**, not stock on Friday: "one pack over the maximum" is judged on the shelf the moment the transfer lands.
+5. **Inventory page**: no new badge for "will be low by Friday" in this change; only the transfer draft changes. (A "Low by Friday" cell mark is a possible follow-up.)
+6. Predictive stays **per location, off by default**; plain locations still fill from below the minimum to the maximum.
+
+### Risks
+- A forecast from 4 weeks of sales misses promotions and seasonality; the safety factor is the only lever.
+- Time zone mistakes would shift the deadline by a day near midnight; covered by tests in R1.
+- Items that sell faster than one pack over the maximum can cover in a week will still show "below the minimum on Friday"; that is the intended signal that max or pack size is too small.

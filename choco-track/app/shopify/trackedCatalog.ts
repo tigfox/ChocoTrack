@@ -341,12 +341,12 @@ const draftsUnavailable = (err: unknown): string =>
   `Draft transfers couldn't be read, so transfer suggestions are hidden. ${err instanceof TooManyDraftsError ? err.message : friendlyMessage(err)}`;
 
 export interface ReportOptions {
-  /** Read sales for Predictive Inventory. Callers that only need counts and targets (the low badge, setup) turn it off. Default on. */
+  /** Read sales for Predictive Inventory. Reading orders is the expensive part of a report, so it is off unless asked for: creating drafts asks, and so does opening Suggest transfers (through its own request). */
   readonly forecasts?: boolean;
 }
 
 /** Everything the Inventory screen needs, read with as much parallelism as the dependencies allow. */
-export const loadInventoryReport = async (client: GraphqlClient, { forecasts = true }: ReportOptions = {}): Promise<InventoryReport> => {
+export const loadInventoryReport = async (client: GraphqlClient, { forecasts = false }: ReportOptions = {}): Promise<InventoryReport> => {
   const [locations, { sourceIds, packSizes, predictive, simulation, setup }, products] = await Promise.all([
     listLocations(client),
     loadTransferSettings(client),

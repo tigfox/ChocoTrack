@@ -1,11 +1,13 @@
 import { applySetupAction, DEFAULT_SETUP, type SetupState } from '../domain/setup';
+import type { ForecastMap } from '../domain/forecast';
 import { isMonitored } from '../domain/tracking';
 import type { LevelMap } from '../domain/tracking';
 import type { GraphqlClient } from '../shopify/client';
 import { friendlyMessage } from '../shopify/errors';
 import { createDraftTransfer, savePackSizes, savePredictive, saveSetup, saveSimulation, saveSourceIds, saveVariantTargets, setProductFlag, setVariantUntracked } from '../shopify/inventoryWrites';
 import { resetAllSettings } from '../shopify/resetSettings';
-import { loadInventoryReport, loadLevels, loadProducts, loadTransferSettings, type ReportProduct } from '../shopify/trackedCatalog';
+import { loadForecasts } from '../shopify/loadForecasts';
+import { findFlaggedProductIds, loadInventoryReport, loadLevels, loadProducts, loadTransferSettings, type ReportProduct } from '../shopify/trackedCatalog';
 import { parseFlagInput, parsePackSizesInput, parsePredictiveInput, parseResetInput, parseSimulationInput, parseSetupInput, parseSourcesInput, parseTargetsInput, parseTransferInput, parseUntrackedInput } from './inventoryInput';
 import { logError } from './logError';
 import { ensureSetupState } from './ensureSetup';
@@ -28,6 +30,10 @@ export type InventoryResponse =
       readonly levels?: LevelMap;
       readonly digest?: string | null;
       readonly created?: readonly CreatedTransfer[];
+      /** Predictive Inventory forecasts, after a `loadForecasts` request. */
+      readonly forecasts?: ForecastMap;
+      /** Why the forecasts are missing or incomplete (a note for the person), after a `loadForecasts` request. */
+      readonly forecastNote?: string;
       /** The setup guide state after a `setup` change. */
       readonly setup?: SetupState;
     }
@@ -147,6 +153,18 @@ const resetSettings = async (client: GraphqlClient, raw: unknown): Promise<Inven
   };
 };
 
+/**
+ * Reads recent sales and works out what each location will sell by the restock day. This is the expensive read, so it happens
+ * only when someone opens Suggest transfers. Nothing is stored. Read from Shopify here, never trusted from the browser.
+ */
+const forecastsIntent = async (client: GraphqlClient): Promise<InventoryResponse> => {
+  const { predictive, simulation } = await loadTransferSettings(client);
+  if (predictive.enabledLocationIds.length === 0) return { ok: true, message: 'Predictive Inventory is off.', forecasts: {} };
+  const products = await loadProducts(client, await findFlaggedProductIds(client));
+  const result = await loadForecasts(client, products.flatMap((p) => p.variants), predictive, new Date(), simulationAvailable() ? simulation : undefined);
+  return { ok: true, message: 'Forecast ready.', forecasts: result.forecasts, ...(result.note ? { forecastNote: result.note } : {}) };
+};
+
 const NOTHING = 'Nothing to transfer right now.';
 
 /** Never trusts quantities from the browser: the suggestions are recomputed here from fresh Shopify data. */
@@ -154,7 +172,7 @@ const createTransfers = async (client: GraphqlClient, raw: unknown): Promise<Inv
   const parsed = parseTransferInput(raw);
   if (!parsed.ok) return fail(parsed.error);
   const { key, originId, destinationId } = parsed.value;
-  const report = await loadInventoryReport(client);
+  const report = await loadInventoryReport(client, { forecasts: true });
   if (report.draftsError) return fail(report.draftsError);
   const itemByVariant = new Map(report.products.flatMap((p) => p.variants).filter(isMonitored).map((v) => [v.id, v.inventoryItemId]));
   const groups = planTransfers(report).transfers.filter(
@@ -209,6 +227,8 @@ export const handleInventory = async (client: GraphqlClient, raw: unknown): Prom
         return await setupIntent(client, raw);
       case 'resetSettings':
         return await resetSettings(client, raw);
+      case 'loadForecasts':
+        return await forecastsIntent(client);
       case 'createTransfers':
         return await createTransfers(client, raw);
       default:

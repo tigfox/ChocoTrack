@@ -91,7 +91,7 @@ export const parseSourcesInput = (raw: unknown): Parsed<{ sourceIds: readonly st
   return { ok: true, value: { sourceIds: ids } };
 };
 
-/** Predictive Inventory: the locations it is on for and the five tunables, checked by the same rules as the form. */
+/** Predictive Inventory: the locations it is on for, the restock day and the other tunables, checked by the same rules as the form. */
 export const parsePredictiveInput = (raw: unknown): Parsed<{ predictive: PredictiveSettings }> => {
   const body = record(raw);
   const ids = body?.enabledLocationIds;
@@ -99,12 +99,11 @@ export const parsePredictiveInput = (raw: unknown): Parsed<{ predictive: Predict
   const predictive: PredictiveSettings = {
     enabledLocationIds: ids,
     lookbackWeeks: Number(body.lookbackWeeks),
-    coverWeeks: Number(body.coverWeeks),
+    restockDay: Number(body.restockDay),
     safetyFactor: Number(body.safetyFactor),
     minHistoryWeeks: Number(body.minHistoryWeeks),
-    capMultiple: Number(body.capMultiple),
   };
-  const keys = ['lookbackWeeks', 'coverWeeks', 'safetyFactor', 'minHistoryWeeks', 'capMultiple'] as const;
+  const keys = ['lookbackWeeks', 'restockDay', 'safetyFactor', 'minHistoryWeeks'] as const;
   if (keys.some((k) => typeof body[k] !== 'number')) return fail();
   const problem = validatePredictive(predictive);
   return problem ? fail(problem) : { ok: true, value: { predictive } };

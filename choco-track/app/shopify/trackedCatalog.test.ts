@@ -182,10 +182,10 @@ describe('loadTransferSettings', () => {
     });
   });
   it('reads the Predictive Inventory settings, replacing anything invalid with its default', async () => {
-    const saved = JSON.stringify({ enabledLocationIds: [W], coverWeeks: 3, lookbackWeeks: 99 });
+    const saved = JSON.stringify({ enabledLocationIds: [W], restockDay: 3, lookbackWeeks: 99 });
     const client = fakeClient({ currentAppInstallation: { metafield: null, packSizes: null, predictive: { value: saved } } });
     await expect(loadTransferSettings(client)).resolves.toMatchObject({
-      predictive: { ...DEFAULT_PREDICTIVE, enabledLocationIds: [W], coverWeeks: 3 },
+      predictive: { ...DEFAULT_PREDICTIVE, enabledLocationIds: [W], restockDay: 3 },
     });
   });
 });
@@ -273,40 +273,44 @@ describe('loadInventoryReport', () => {
       expect(report.forecastNote).toBeUndefined();
       expect(client.calls.some((c) => c.query.includes('SalesHistory'))).toBe(false);
     });
-    it('forecasts the locations it is on for', async () => {
-      const report = await loadInventoryReport(routedClient(routes({ 'query SourceLocations': on, ...sales })));
+    const zone = { 'query ShopTimeZone': { shop: { ianaTimezone: 'UTC' } } };
+    it('reads no sales unless asked, even where it is on (opening Suggest transfers asks)', async () => {
+      const client = routedClient(routes({ 'query SourceLocations': on, ...sales, ...zone }));
+      const report = await loadInventoryReport(client);
       expect(report.predictive.enabledLocationIds).toEqual([W]);
-      expect(report.forecasts).toEqual({ v1: { [W]: { weeklyAvg: 10, orderUpTo: 20 } } });
+      expect(report.forecasts).toEqual({});
+      expect(client.calls.some((c) => c.query.includes('SalesHistory'))).toBe(false);
+    });
+    it('forecasts the locations it is on for when asked', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-11-29T12:00:00Z')); // a Sunday: 5 days to Friday
+      const report = await loadInventoryReport(routedClient(routes({ 'query SourceLocations': on, ...sales, ...zone })), { forecasts: true });
+      vi.useRealTimers();
+      expect(report.forecasts).toEqual({ v1: { [W]: { weeklyAvg: 10, expected: 8, days: 5 } } });
     });
     describe('with simulated sales saved', () => {
       const simulated = { currentAppInstallation: { ...on.currentAppInstallation, simulation: { value: JSON.stringify({ enabled: true, defaultRate: 15, rates: { p1: 90 } }) } } };
       afterEach(() => vi.unstubAllEnvs());
       it('ignores them where simulation is not available, and reads real sales', async () => {
-        const client = routedClient(routes({ 'query SourceLocations': simulated, ...sales }));
-        const report = await loadInventoryReport(client);
+        const client = routedClient(routes({ 'query SourceLocations': simulated, ...sales, ...zone }));
+        const report = await loadInventoryReport(client, { forecasts: true });
         expect(report.forecastNote).toBeUndefined();
         expect(client.calls.some((c) => c.query.includes('SalesHistory'))).toBe(true);
       });
       it('uses them instead of orders where it is available', async () => {
         vi.stubEnv('SIMULATE_SALES', '1');
-        const client = routedClient(routes({ 'query SourceLocations': simulated }));
-        const report = await loadInventoryReport(client);
+        const client = routedClient(routes({ 'query SourceLocations': simulated, ...zone }));
+        const report = await loadInventoryReport(client, { forecasts: true });
         expect(report.forecastNote).toMatch(/Simulated sales/);
         expect(client.calls.some((c) => c.query.includes('SalesHistory'))).toBe(false);
       });
     });
-    it('can skip the sales read for callers that only need counts', async () => {
-      const client = routedClient(routes({ 'query SourceLocations': on, ...sales }));
-      const report = await loadInventoryReport(client, { forecasts: false });
-      expect(report.forecasts).toEqual({});
-      expect(client.calls.some((c) => c.query.includes('SalesHistory'))).toBe(false);
-    });
-    it('still returns the report, with a note, when orders cannot be read', async () => {
+    it('says so without failing when asked and the orders cannot be read', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => undefined);
       const denied = { 'query SalesHistory': new ShopifyApiError('Access denied for orders field. Required access: `read_orders` access scope.') };
-      const report = await loadInventoryReport(routedClient(routes({ 'query SourceLocations': on, ...denied })));
+      const report = await loadInventoryReport(routedClient(routes({ 'query SourceLocations': on, ...denied, ...zone })), { forecasts: true });
       expect(report.forecasts).toEqual({});
-      expect(report.forecastNote).toMatch(/plain maximums/);
+      expect(report.forecastNote).toMatch(/plain minimums and maximums/);
       expect(report.products).toHaveLength(1);
       vi.restoreAllMocks();
     });

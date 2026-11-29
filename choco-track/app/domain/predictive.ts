@@ -4,33 +4,31 @@ export interface PredictiveSettings {
   readonly enabledLocationIds: readonly string[];
   /** Whole weeks of sales averaged. */
   readonly lookbackWeeks: number;
-  /** Weeks of expected sales to stock up to (the restock lead time). */
-  readonly coverWeeks: number;
+  /** The day of the week every location must be stocked between its minimum and maximum: 0 is Sunday, 5 is Friday. */
+  readonly restockDay: number;
   /** Multiplier on expected sales. */
   readonly safetyFactor: number;
   /** Fewer weeks of an item's life than this means no forecast for it. */
   readonly minHistoryWeeks: number;
-  /** The order-up-to level never exceeds this multiple of the item's maximum. */
-  readonly capMultiple: number;
 }
 
 export const PREDICTIVE_LIMITS = {
   lookbackWeeks: { min: 1, max: 8 },
-  coverWeeks: { min: 1, max: 12 },
+  restockDay: { min: 0, max: 6 },
   safetyFactor: { min: 0.5, max: 3 },
   minHistoryWeeks: { min: 1 },
-  capMultiple: { min: 1, max: 10 },
 } as const;
 
 export const MAX_PREDICTIVE_LOCATIONS = 50;
 
+export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
+
 export const DEFAULT_PREDICTIVE: PredictiveSettings = {
   enabledLocationIds: [],
   lookbackWeeks: 4,
-  coverWeeks: 2,
+  restockDay: 5,
   safetyFactor: 1,
   minHistoryWeeks: 2,
-  capMultiple: 2,
 };
 
 const isWhole = (n: unknown, min: number, max: number): n is number => typeof n === 'number' && Number.isInteger(n) && n >= min && n <= max;
@@ -38,12 +36,11 @@ const isInRange = (n: unknown, min: number, max: number): n is number => typeof 
 
 /** A message for the first problem with the numbers, or undefined when they are all usable. */
 export const validatePredictive = (s: PredictiveSettings): string | undefined => {
-  const { lookbackWeeks: look, coverWeeks: cover, safetyFactor: safety, capMultiple: cap } = PREDICTIVE_LIMITS;
+  const { lookbackWeeks: look, restockDay: day, safetyFactor: safety } = PREDICTIVE_LIMITS;
   if (!isWhole(s.lookbackWeeks, look.min, look.max)) return `Lookback must be a whole number of weeks from ${look.min} to ${look.max}.`;
-  if (!isWhole(s.coverWeeks, cover.min, cover.max)) return `Cover must be a whole number of weeks from ${cover.min} to ${cover.max}.`;
+  if (!isWhole(s.restockDay, day.min, day.max)) return 'Choose a day of the week to restock by.';
   if (!isInRange(s.safetyFactor, safety.min, safety.max)) return `Safety factor must be from ${safety.min} to ${safety.max}.`;
   if (!isWhole(s.minHistoryWeeks, PREDICTIVE_LIMITS.minHistoryWeeks.min, s.lookbackWeeks)) return 'Minimum history must be a whole number of weeks, at most the lookback.';
-  if (!isInRange(s.capMultiple, cap.min, cap.max)) return `The cap must be from ${cap.min} to ${cap.max} times the maximum.`;
   return undefined;
 };
 
@@ -61,7 +58,7 @@ export const parsePredictive = (raw: string | undefined): PredictiveSettings => 
     return DEFAULT_PREDICTIVE;
   }
   const d = DEFAULT_PREDICTIVE;
-  const { lookbackWeeks: look, coverWeeks: cover, safetyFactor: safety, capMultiple: cap } = PREDICTIVE_LIMITS;
+  const { lookbackWeeks: look, restockDay: day, safetyFactor: safety } = PREDICTIVE_LIMITS;
   const lookbackWeeks = isWhole(body.lookbackWeeks, look.min, look.max) ? body.lookbackWeeks : d.lookbackWeeks;
   const minHistoryWeeks = isWhole(body.minHistoryWeeks, PREDICTIVE_LIMITS.minHistoryWeeks.min, 99)
     ? Math.min(body.minHistoryWeeks, lookbackWeeks)
@@ -70,9 +67,8 @@ export const parsePredictive = (raw: string | undefined): PredictiveSettings => 
   return {
     enabledLocationIds: [...new Set(ids)].slice(0, MAX_PREDICTIVE_LOCATIONS),
     lookbackWeeks,
-    coverWeeks: isWhole(body.coverWeeks, cover.min, cover.max) ? body.coverWeeks : d.coverWeeks,
+    restockDay: isWhole(body.restockDay, day.min, day.max) ? body.restockDay : d.restockDay,
     safetyFactor: isInRange(body.safetyFactor, safety.min, safety.max) ? body.safetyFactor : d.safetyFactor,
     minHistoryWeeks,
-    capMultiple: isInRange(body.capMultiple, cap.min, cap.max) ? body.capMultiple : d.capMultiple,
   };
 };

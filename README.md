@@ -2,7 +2,7 @@
 
 A Shopify embedded admin app with two parts. Shopify holds all records; the app stores only OAuth sessions.
 
-- **Inventory** (the main purpose): watch selected products against a minimum and maximum per location, flag what is low, and suggest transfers between locations as draft transfers in Shopify. Plan and status: [`inventory_tracker.md`](inventory_tracker.md). The setup guide ([`inventory_onboarding_plan.md`](inventory_onboarding_plan.md)) must be finished before alerts show. **Predictive Inventory** raises a transfer's fill-up level from recent sales where it is switched on ([`predictive_inventory.md`](predictive_inventory.md); needs the `read_orders` scope). Planned next: history graphs (see "Future development" in the tracker doc).
+- **Inventory** (the main purpose): watch selected products against a minimum and maximum per location, flag what is low, and suggest transfers between locations as draft transfers in Shopify. Plan and status: [`inventory_tracker.md`](inventory_tracker.md). The setup guide ([`inventory_onboarding_plan.md`](inventory_onboarding_plan.md)) must be finished before alerts show. **Predictive Inventory** adds items expected to fall below their minimum by the weekly restock day (Friday by default), from recent sales, where it is switched on ([`predictive_inventory.md`](predictive_inventory.md); needs the `read_orders` scope). Planned next: history graphs (see "Future development" in the tracker doc).
 - **Sampler Builder**: assembles and disassembles physical sampler kits (any size from 1 to 48 bars) from mini chocolate bar inventory, using one atomic `inventoryAdjustQuantities` call per run. Plan and status: [`sampler_builder.md`](sampler_builder.md).
 
 | Folder | What |
@@ -48,7 +48,7 @@ It expects locations named Warehouse, Factory, Market Store and Cafe (the live s
 
 ```bash
 npm run typecheck && npm run lint && npm run build
-npm run test:coverage                                # unit and render tests, 80% gate (957 tests, 99% lines)
+npm run test:coverage                                # unit and render tests, 80% gate (1,022 tests, 99% lines)
 LIVE_STORE=<store>.myshopify.com npm run test:live  # real queries + an assemble/disassemble round trip (net zero)
 ```
 

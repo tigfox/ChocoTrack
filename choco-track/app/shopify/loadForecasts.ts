@@ -1,9 +1,10 @@
-import { buildForecasts, type ForecastMap } from '../domain/forecast';
+import { buildForecasts, daysUntil, type ForecastMap } from '../domain/forecast';
 import type { PredictiveSettings } from '../domain/predictive';
 import { simulatedSales, withoutAge, type SimulationSettings } from '../domain/simulation';
 import type { TrackedVariant } from '../domain/tracking';
 import type { GraphqlClient } from './client';
 import { loadSales } from './salesHistory';
+import { loadTimeZone } from './shopTimeZone';
 
 export interface ForecastResult {
   readonly forecasts: ForecastMap;
@@ -12,7 +13,7 @@ export interface ForecastResult {
 }
 
 const SIMULATING = 'Simulated sales are on (dev app only): these quantities come from the rates set on the Settings page, not from real orders.';
-const NOT_USED = 'Predictive Inventory is on, but sales history could not be read, so transfers use the plain maximums.';
+const NOT_USED = 'Predictive Inventory is on, but sales history could not be read, so transfers use the plain minimums and maximums.';
 const MAY_BE_SHORT = 'Predictive Inventory read the most recent orders only, so expected sales may be lower than they really are.';
 
 /**
@@ -28,11 +29,12 @@ export const loadForecasts = async (
   simulation?: SimulationSettings,
 ): Promise<ForecastResult> => {
   if (settings.enabledLocationIds.length === 0 || variants.length === 0) return { forecasts: {} };
+  const days = daysUntil(now, settings.restockDay, await loadTimeZone(client));
   if (simulation?.enabled) {
     const sales = simulatedSales({ variants, settings: simulation, weeks: settings.lookbackWeeks });
-    return { forecasts: buildForecasts({ variants: withoutAge(variants), sales, settings, now }), note: SIMULATING };
+    return { forecasts: buildForecasts({ variants: withoutAge(variants), sales, settings, now, days }), note: SIMULATING };
   }
   const result = await loadSales(client, { now, weeks: settings.lookbackWeeks });
   if (!result.ok) return { forecasts: {}, note: `${NOT_USED} ${result.message}` };
-  return { forecasts: buildForecasts({ variants, sales: result.sales, settings, now }), ...(result.truncated ? { note: MAY_BE_SHORT } : {}) };
+  return { forecasts: buildForecasts({ variants, sales: result.sales, settings, now, days }), ...(result.truncated ? { note: MAY_BE_SHORT } : {}) };
 };

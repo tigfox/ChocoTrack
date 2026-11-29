@@ -12,9 +12,9 @@ describe('predictiveForm', () => {
     expect(fromDraft(draft)).toEqual({ ok: true, settings });
   });
   it('explains a number that is not allowed, and treats blank as missing', () => {
-    expect(fromDraft({ ...toDraft(DEFAULT_PREDICTIVE), coverWeeks: '40' })).toEqual({ ok: false, error: expect.stringContaining('Cover') });
+    expect(fromDraft({ ...toDraft(DEFAULT_PREDICTIVE), restockDay: '9' })).toEqual({ ok: false, error: expect.stringContaining('day of the week') });
     expect(fromDraft({ ...toDraft(DEFAULT_PREDICTIVE), safetyFactor: '' })).toMatchObject({ ok: false });
-    expect(fromDraft({ ...toDraft(DEFAULT_PREDICTIVE), capMultiple: 'abc' })).toMatchObject({ ok: false });
+    expect(fromDraft({ ...toDraft(DEFAULT_PREDICTIVE), safetyFactor: 'abc' })).toMatchObject({ ok: false });
   });
   it('turns a location on and off without changing the original list or repeating it', () => {
     const ids = [L1] as const;
@@ -28,6 +28,6 @@ describe('predictiveForm', () => {
     expect(draftChanged(base, base)).toBe(false);
     expect(draftChanged({ ...base, enabledLocationIds: [L2, L1] }, base)).toBe(false);
     expect(draftChanged({ ...base, enabledLocationIds: [L1] }, base)).toBe(true);
-    expect(draftChanged({ ...base, coverWeeks: '3' }, base)).toBe(true);
+    expect(draftChanged({ ...base, restockDay: '3' }, base)).toBe(true);
   });
 });

@@ -1,5 +1,4 @@
 import { useState } from "react";
-import type { ForecastMap } from "../domain/forecast";
 import type { SuggestResult } from "../domain/suggest";
 import type { Location } from "../domain/types";
 import { useModal } from "../hooks/useModal";
@@ -14,8 +13,10 @@ interface Props {
   readonly locations: readonly Location[];
   readonly variants: readonly ReportVariant[];
   readonly hasSources: boolean;
-  /** Predictive Inventory levels, to show the weekly sales behind a raised quantity. */
-  readonly forecasts?: ForecastMap;
+  /** The restock day's name (for example "Friday") when Predictive Inventory is on somewhere; used in the wording of forecast lines. */
+  readonly restockDay?: string;
+  /** Sales are being read for the forecast. The plan shown is the plain one until they arrive, and creating drafts waits. */
+  readonly forecastLoading?: boolean;
   /** Set when Predictive Inventory is on but sales could not be used in full. */
   readonly forecastNote?: string;
   /** The store name, for links to the created drafts. */
@@ -25,7 +26,7 @@ interface Props {
   readonly onCreated: (created: readonly CreatedTransfer[]) => void;
 }
 
-export function SuggestedTransfersModal({ open, plan, locations, variants, hasSources, forecasts, forecastNote, shopHandle, onClose, onCreate, onCreated }: Props) {
+export function SuggestedTransfersModal({ open, plan, locations, variants, hasSources, restockDay, forecastLoading = false, forecastNote, shopHandle, onClose, onCreate, onCreated }: Props) {
   const ref = useModal(open, onClose);
   const [busy, setBusy] = useState<string | undefined>();
   const [createdDrafts, setCreatedDrafts] = useState<readonly CreatedTransfer[]>([]);
@@ -35,6 +36,9 @@ export function SuggestedTransfersModal({ open, plan, locations, variants, hasSo
     const v = variants.find((x) => x.id === variantId);
     return v ? variantLabel(v) : variantId;
   };
+
+  const projectedCount = plan.transfers.reduce((n, t) => n + t.lines.filter((l) => l.projected).length, 0);
+  const locked = busy !== undefined || forecastLoading;
 
   const run = async (key: string, route: { originId: string; destinationId: string } | undefined) => {
     setBusy(key);
@@ -53,7 +57,13 @@ export function SuggestedTransfersModal({ open, plan, locations, variants, hasSo
     <s-modal ref={ref} heading="Suggested transfers" id="suggested-transfers-modal">
       <s-stack gap="base">
         {notice && <s-banner tone={notice.ok ? "success" : "critical"}>{notice.text}</s-banner>}
-        {forecastNote && <s-banner tone="warning">{forecastNote}</s-banner>}
+        {forecastLoading && <s-banner tone="info">{`Reading recent sales to forecast what each location will sell by ${restockDay ?? "the restock day"}...`}</s-banner>}
+        {!forecastLoading && forecastNote && <s-banner tone="warning">{forecastNote}</s-banner>}
+        {!forecastLoading && restockDay && projectedCount > 0 && (
+          <s-banner tone="info">
+            {`${projectedCount} item${projectedCount === 1 ? " is" : "s are"} included because ${projectedCount === 1 ? "it is" : "they are"} expected to fall below the minimum by ${restockDay}.`}
+          </s-banner>
+        )}
         <s-paragraph color="subdued">
           Each button creates a draft transfer in Shopify. Nothing moves until someone reviews the draft there and marks it ready. Quantities follow the pack
           sizes on the Settings page.
@@ -64,7 +74,7 @@ export function SuggestedTransfersModal({ open, plan, locations, variants, hasSo
             Choose the locations that supply stock on the Settings page to get transfer suggestions.
           </s-banner>
         )}
-        {plan.transfers.length === 0 && plan.shortfalls.length === 0 && hasSources && (
+        {!forecastLoading && plan.transfers.length === 0 && plan.shortfalls.length === 0 && hasSources && (
           <s-text>Everything tracked is at or above its minimum, or already covered by incoming transfers.</s-text>
         )}
         {plan.transfers.map((t) => {
@@ -75,13 +85,14 @@ export function SuggestedTransfersModal({ open, plan, locations, variants, hasSo
                 {t.lines.map((l) => (
                   <s-text key={l.variantId}>
                     {`${l.quantity} x ${labelOf(l.variantId)}`}
-                    {l.predicted ? ` (raised for expected sales: about ${Math.round(forecasts?.[l.variantId]?.[t.destinationId]?.weeklyAvg ?? 0)} a week)` : ""}
+                    {l.projected ? ` (expected to be below the minimum by ${restockDay ?? "the restock day"}: about ${l.expectedSales ?? 0} sold by then)` : ""}
+                    {l.shortByDeadline ? ` (will still be below the minimum on ${restockDay ?? "the restock day"})` : ""}
                     {l.overMax ? ` (rounded up to a full box so ${locationName(t.destinationId)} stays at its minimum)` : ""}
                   </s-text>
                 ))}
                 <div>
                   <s-button
-                    disabled={busy !== undefined}
+                    disabled={locked}
                     loading={busy === key}
                     onClick={() => void run(key, { originId: t.originId, destinationId: t.destinationId })}
                   >
@@ -107,7 +118,7 @@ export function SuggestedTransfersModal({ open, plan, locations, variants, hasSo
       <s-button
         slot="primary-action"
         variant="primary"
-        disabled={plan.transfers.length === 0 || busy !== undefined}
+        disabled={plan.transfers.length === 0 || locked}
         loading={busy === "all"}
         onClick={() => void run("all", undefined)}
       >

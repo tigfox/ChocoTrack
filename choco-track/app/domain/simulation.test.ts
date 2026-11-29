@@ -63,7 +63,7 @@ describe('withoutAge', () => {
     const young = variant('va', 'a', { createdAt: '2026-11-28T12:00:00Z' });
     const settings = { ...DEFAULT_PREDICTIVE, enabledLocationIds: [L1] };
     const sales = simulatedSales({ variants: [young], settings: on({ rates: { a: 90 } }), weeks: 4 });
-    expect(buildForecasts({ variants: [young], sales, settings, now })).toEqual({});
-    expect(buildForecasts({ variants: withoutAge([young]), sales, settings, now }).va?.[L1]?.weeklyAvg).toBe(36);
+    expect(buildForecasts({ variants: [young], sales, settings, now, days: 5 })).toEqual({});
+    expect(buildForecasts({ variants: withoutAge([young]), sales, settings, now, days: 5 }).va?.[L1]?.weeklyAvg).toBe(36);
   });
 });
