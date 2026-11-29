@@ -127,6 +127,6 @@ describe('resetAllSettings', () => {
     const client = build({ pages: [{ ids: [] }], products: {} });
     await expect(resetAllSettings(client)).resolves.toEqual({ products: 0, variants: 0, truncatedProducts: 0, moreProducts: false });
     expect(client.calls.some((c) => c.query.includes('DeleteMetafields'))).toBe(false);
-    expect(sets(client).map((s) => s.key).sort()).toEqual(['pack_sizes', 'setup', 'sources']);
+    expect(sets(client).map((s) => s.key).sort()).toEqual(['pack_sizes', 'predictive', 'setup', 'sources']);
   });
 });

@@ -155,6 +155,23 @@ describe('handleInventory', () => {
     });
   });
 
+  describe('savePredictive', () => {
+    const client = () => routedClient({ 'query AppInstallationId': { currentAppInstallation: { id: 'gid://shopify/AppInstallation/1' } }, 'mutation SetMetafields': setOk });
+    const body = { intent: 'savePredictive', enabledLocationIds: [M], lookbackWeeks: 4, coverWeeks: 3, safetyFactor: 1, minHistoryWeeks: 2, capMultiple: 2 };
+    it('stores the settings', async () => {
+      const c = client();
+      await expect(handleInventory(c, body)).resolves.toEqual({ ok: true, message: 'Saved Predictive Inventory settings.' });
+      const written = c.calls.find((x) => x.query.includes('SetMetafields'))?.variables as { metafields: Array<{ key: string; value: string }> };
+      expect(written.metafields[0]?.key).toBe('predictive');
+      expect(JSON.parse(written.metafields[0]?.value ?? '{}')).toMatchObject({ enabledLocationIds: [M], coverWeeks: 3 });
+    });
+    it('refuses a bad request without calling Shopify', async () => {
+      const c = client();
+      await expect(handleInventory(c, { ...body, safetyFactor: 9 })).resolves.toEqual({ ok: false, message: expect.stringContaining('Safety factor') });
+      expect(c.calls).toHaveLength(0);
+    });
+  });
+
   describe('createTransfers', () => {
     it('recomputes from fresh data and creates one draft per route, tagged and keyed', async () => {
       const client = routedClient(reportRoutes({ 'mutation CreateDraftTransfer': created }));

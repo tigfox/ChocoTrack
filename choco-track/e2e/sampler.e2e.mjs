@@ -405,6 +405,40 @@ describe('Settings: Pack Size', () => {
   });
 });
 
+describe('Settings: Predictive Inventory', () => {
+  const openCard = () => app().locator('summary', { hasText: 'Predictive Inventory' }).evaluate((el) => (el.parentElement.open = true));
+  const cover = () => app().locator('s-number-field[label="Cover (weeks)"]');
+  const saveButton = () => app().locator('s-button', { hasText: 'Save Predictive Inventory' }).first();
+  const saved = () => app().waitForFunction(() => /Saved Predictive Inventory settings/.test(document.body.innerText), null, { timeout: 30_000 });
+
+  it('sits in the Inventory section, saves a tunable, and shows it again after a reload', async () => {
+    await open('settings');
+    await openCard();
+    assert.match(await text(), /Inventory/);
+    const original = await cover().evaluate((el) => el.value);
+    const changed = original === '3' ? '4' : '3';
+    try {
+      await setValue(cover(), changed);
+      await page.waitForTimeout(500);
+      await saveButton().evaluate((el) => el.click());
+      await saved();
+      await open('settings');
+      await openCard();
+      assert.equal(await cover().evaluate((el) => el.value), changed, 'the saved value is still there after a reload');
+    } finally {
+      // Put the setting back.
+      await open('settings');
+      await openCard();
+      if ((await cover().evaluate((el) => el.value)) !== original) {
+        await setValue(cover(), original);
+        await page.waitForTimeout(500);
+        await saveButton().evaluate((el) => el.click());
+        await saved();
+      }
+    }
+  });
+});
+
 describe('Inventory: unsaved edits', () => {
   // Needs at least one tracked product (flag one with Add products); nothing here is saved, so stock and targets are untouched.
   it('warns before "Done editing" drops unsaved rows; Keep editing keeps them, Discard drops them', async () => {

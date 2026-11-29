@@ -1,4 +1,4 @@
-import { parseFlagInput, parsePackSizesInput, parseResetInput, parseSetupInput, parseSourcesInput, parseUntrackedInput, parseTargetsInput, parseTransferInput } from './inventoryInput';
+import { parsePredictiveInput, parseFlagInput, parsePackSizesInput, parseResetInput, parseSetupInput, parseSourcesInput, parseUntrackedInput, parseTargetsInput, parseTransferInput } from './inventoryInput';
 
 const P = 'gid://shopify/Product/1';
 const V = 'gid://shopify/ProductVariant/2';
@@ -129,4 +129,25 @@ describe('parseResetInput', () => {
     'rejects %s',
     (_n, raw) => expect(parseResetInput(raw)).toEqual({ ok: false, error: 'Invalid request.' }),
   );
+});
+
+describe('parsePredictiveInput', () => {
+  const body = { enabledLocationIds: [L1, L2], lookbackWeeks: 4, coverWeeks: 2, safetyFactor: 1.2, minHistoryWeeks: 2, capMultiple: 2 };
+  it('accepts valid settings', () => {
+    expect(parsePredictiveInput(body)).toEqual({ ok: true, value: { predictive: body } });
+    expect(parsePredictiveInput({ ...body, enabledLocationIds: [] })).toMatchObject({ ok: true });
+  });
+  it('explains an out of range number', () => {
+    expect(parsePredictiveInput({ ...body, lookbackWeeks: 12 })).toEqual({ ok: false, error: expect.stringContaining('Lookback') });
+    expect(parsePredictiveInput({ ...body, minHistoryWeeks: 5 })).toEqual({ ok: false, error: expect.stringContaining('Minimum history') });
+  });
+  it.each([
+    ['not an object', 'x'],
+    ['locations not a list', { ...body, enabledLocationIds: 'all' }],
+    ['a bad location id', { ...body, enabledLocationIds: [V] }],
+    ['a repeated location', { ...body, enabledLocationIds: [L1, L1] }],
+    ['too many locations', { ...body, enabledLocationIds: Array.from({ length: 51 }, (_, i) => `gid://shopify/Location/${i + 1}`) }],
+    ['a number sent as text', { ...body, coverWeeks: '2' }],
+    ['a missing number', { ...body, safetyFactor: undefined }],
+  ])('rejects %s', (_n, raw) => expect(parsePredictiveInput(raw)).toMatchObject({ ok: false }));
 });

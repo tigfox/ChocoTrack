@@ -255,3 +255,54 @@ describe('suggestTransfers in multiples', () => {
     expect(() => suggestTransfers(frozen)).not.toThrow();
   });
 });
+
+describe('suggestTransfers with a forecast (orderUpTo)', () => {
+  const raised = (level: number | undefined) => (variantId: string, locationId: string) => (variantId === 'v' && locationId === MK ? level : undefined);
+
+  it('fills up to the raised level instead of the maximum and marks the line predicted', () => {
+    const r = suggestTransfers(input({ orderUpTo: raised(100) }));
+    expect(r.transfers[0]?.lines).toEqual([{ variantId: 'v', quantity: 88, predicted: true }]); // 100 - 12
+  });
+
+  it('changes nothing when the level is at or below the maximum, or missing', () => {
+    const plain = suggestTransfers(input());
+    expect(suggestTransfers(input({ orderUpTo: raised(60) }))).toEqual(plain);
+    expect(suggestTransfers(input({ orderUpTo: raised(30) }))).toEqual(plain);
+    expect(suggestTransfers(input({ orderUpTo: raised(undefined) }))).toEqual(plain);
+  });
+
+  it('still only transfers when the destination is below its minimum', () => {
+    const r = suggestTransfers(input({ levels: { v: { [WH]: lvl(420), [MK]: lvl(20) } }, orderUpTo: raised(100) }));
+    expect(r).toEqual({ transfers: [], shortfalls: [] });
+  });
+
+  it('counts incoming stock and drafts against the raised level', () => {
+    const r = suggestTransfers(input({ levels: { v: { [WH]: lvl(900), [MK]: lvl(12, 8) } }, pending: { v: { [MK]: 2 } }, orderUpTo: raised(100) }));
+    expect(r.transfers).toEqual([]); // 12 + 8 + 2 = 22, above the minimum of 20
+    const low = suggestTransfers(input({ levels: { v: { [WH]: lvl(900), [MK]: lvl(12, 2) } }, pending: { v: { [MK]: 2 } }, orderUpTo: raised(100) }));
+    expect(low.transfers[0]?.lines[0]?.quantity).toBe(84); // 100 - 16
+  });
+
+  it('keeps the source at its own minimum and reports the rest as a shortfall', () => {
+    const r = suggestTransfers(input({ levels: { v: { [WH]: lvl(330), [MK]: lvl(12) } }, orderUpTo: raised(100) }));
+    expect(r.transfers[0]?.lines).toEqual([{ variantId: 'v', quantity: 30 }]); // WH has 30 above 300; 42 is still under the plain maximum, so not predicted
+    expect(r.shortfalls).toEqual([{ variantId: 'v', destinationId: MK, quantity: 58, stillLow: false }]);
+  });
+
+  it('rounds to whole packs against the raised level', () => {
+    const r = suggestTransfers(input({ multipleOf: () => 12, orderUpTo: raised(100) }));
+    expect(r.transfers[0]?.lines).toEqual([{ variantId: 'v', quantity: 84, predicted: true }]); // floor(88/12)*12
+  });
+
+  it('marks only the lines the forecast made bigger', () => {
+    // 60 - 12 = 48 is a whole multiple of 12 either way, so the raised level adds nothing at multiples of 12 up to 72.
+    const r = suggestTransfers(input({ multipleOf: () => 12, orderUpTo: raised(66) }));
+    expect(r.transfers[0]?.lines).toEqual([{ variantId: 'v', quantity: 48 }]); // floor(54/12)*12 = 48
+  });
+
+  it('flags a round-up past the raised level as overMax', () => {
+    const r = suggestTransfers(input({ levels: { v: { [WH]: lvl(900), [MK]: lvl(5) } }, multipleOf: () => 100, orderUpTo: raised(70) }));
+    expect(r.transfers[0]?.lines[0]).toEqual({ variantId: 'v', quantity: 100, overMax: true, predicted: true }); // 70-5=65 -> 0, below min -> ceil(15/100)*100
+  });
+});
+

@@ -3,10 +3,10 @@ import { isMonitored } from '../domain/tracking';
 import type { LevelMap } from '../domain/tracking';
 import type { GraphqlClient } from '../shopify/client';
 import { friendlyMessage } from '../shopify/errors';
-import { createDraftTransfer, savePackSizes, saveSetup, saveSourceIds, saveVariantTargets, setProductFlag, setVariantUntracked } from '../shopify/inventoryWrites';
+import { createDraftTransfer, savePackSizes, savePredictive, saveSetup, saveSourceIds, saveVariantTargets, setProductFlag, setVariantUntracked } from '../shopify/inventoryWrites';
 import { resetAllSettings } from '../shopify/resetSettings';
 import { loadInventoryReport, loadLevels, loadProducts, loadTransferSettings, type ReportProduct } from '../shopify/trackedCatalog';
-import { parseFlagInput, parsePackSizesInput, parseResetInput, parseSetupInput, parseSourcesInput, parseTargetsInput, parseTransferInput, parseUntrackedInput } from './inventoryInput';
+import { parseFlagInput, parsePackSizesInput, parsePredictiveInput, parseResetInput, parseSetupInput, parseSourcesInput, parseTargetsInput, parseTransferInput, parseUntrackedInput } from './inventoryInput';
 import { logError } from './logError';
 import { ensureSetupState } from './ensureSetup';
 import { planTransfers } from './planTransfers';
@@ -77,6 +77,13 @@ const savePackSizesIntent = async (client: GraphqlClient, raw: unknown): Promise
   return { ok: true, message: 'Saved pack sizes.' };
 };
 
+const savePredictiveIntent = async (client: GraphqlClient, raw: unknown): Promise<InventoryResponse> => {
+  const parsed = parsePredictiveInput(raw);
+  if (!parsed.ok) return fail(parsed.error);
+  await savePredictive(client, parsed.value.predictive);
+  return { ok: true, message: 'Saved Predictive Inventory settings.' };
+};
+
 const SETUP_MESSAGES = {
   complete: 'Alerts are on.',
   restart: 'Setup restarted. Alerts are paused until you finish it again.',
@@ -100,7 +107,7 @@ const setupIntent = async (client: GraphqlClient, raw: unknown): Promise<Invento
   if (action !== 'restart') {
     stored = (await loadTransferSettings(client)).setup;
     if (action === 'complete' || stored === undefined) {
-      const report = await loadInventoryReport(client);
+      const report = await loadInventoryReport(client, { forecasts: false });
       stored = await ensureSetupState(client, report);
       facts = setupFacts(report);
     }
@@ -184,6 +191,8 @@ export const handleInventory = async (client: GraphqlClient, raw: unknown): Prom
         return await setUntracked(client, raw);
       case 'savePackSizes':
         return await savePackSizesIntent(client, raw);
+      case 'savePredictive':
+        return await savePredictiveIntent(client, raw);
       case 'setup':
         return await setupIntent(client, raw);
       case 'resetSettings':

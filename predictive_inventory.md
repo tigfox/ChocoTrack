@@ -1,6 +1,6 @@
 # Predictive Inventory (plan)
 
-Branch: `feat/predictive-inventory` (from `main` after PR #31). Status: **plan only, nothing built.** Written 2026-11-28.
+Branch: `feat/predictive-inventory` (from `main` after PR #31). Status: **built 2026-11-29 on this branch (P0-P5), waiting for review, then a dev-app browser test.** Written 2026-11-28.
 
 ## Goal
 

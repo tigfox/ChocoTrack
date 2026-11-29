@@ -1,8 +1,10 @@
 import { fakeClient } from './fakeClient';
+import { DEFAULT_PREDICTIVE } from '../domain/predictive';
 import {
   buildProductQuery,
   createDraftTransfer,
   savePackSizes,
+  savePredictive,
   setVariantUntracked,
   saveSetup,
   saveSourceIds,
@@ -162,6 +164,17 @@ describe('savePackSizes', () => {
           value: '{"default":1,"groups":[{"size":100,"variantIds":["gid://shopify/ProductVariant/1"]}]}',
         },
       ],
+    });
+  });
+});
+
+describe('savePredictive', () => {
+  it('stores the settings on the app installation', async () => {
+    const client = fakeClient({ currentAppInstallation: { id: 'gid://shopify/AppInstallation/1' } }, setOk());
+    const settings = { ...DEFAULT_PREDICTIVE, enabledLocationIds: [W], coverWeeks: 3 };
+    await savePredictive(client, settings);
+    expect(client.calls[1]?.variables).toEqual({
+      metafields: [{ ownerId: 'gid://shopify/AppInstallation/1', namespace: '$app:inventory', key: 'predictive', type: 'json', value: JSON.stringify(settings) }],
     });
   });
 });

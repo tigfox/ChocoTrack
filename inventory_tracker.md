@@ -185,6 +185,18 @@ Human test checklist step 6 changes: quantities are whole packs of each variant'
 
 A four-step **Setup guide** on the Inventory homepage (products, targets, optional transfers, **Turn on alerts**), built to Shopify's setup guide pattern. Until alerts are turned on, nothing alerts: no sidebar count (it reads `Inventory (setup)`), red banner, Low or Over max marks, Low only filter, Suggest transfers or nudges, and the table is hidden until a product is flagged. Stored as `$app:inventory/setup`; a store already in use is set up automatically (decided once at the first look). **Settings > Setup guide** restarts it. Settings > **Setup guide and reset** also has **Reset all settings** (behind a confirmation) to start over as a new install. Plan, as-built notes and the human checklist: [`inventory_onboarding_plan.md`](inventory_onboarding_plan.md).
 
+### Change 5: Predictive Inventory (built 2026-11-29, waiting for review and human testing)
+
+Plan, decisions and the data spike: [`predictive_inventory.md`](predictive_inventory.md). Where it is switched on for a location, a suggested transfer fills the location up to the sales it expects, not just to its maximum.
+
+- **Rule:** `orderUpTo = max(maximum, ceil(weeklyAverage * coverWeeks * safetyFactor))`, capped at `capMultiple * maximum`. The weekly average is units sold in the last `lookbackWeeks` weeks divided by those weeks (or by the weeks the variant has existed, if fewer; fewer than `minHistoryWeeks` means no forecast). A location is still only restocked when it is below its minimum; stock incoming and in drafts still counts. Sources keep their surplus rule.
+- **Sales:** fulfilled orders (successful fulfillments, not cancelled), credited to the location they shipped from, minus returns restocked there. This needs the **`read_orders`** scope (about 60 days of orders). Read per request, nothing stored. If orders cannot be read the transfers use the plain maximums and the suggestions screen says so; if more than 1,000 orders are in the window the count may be short and it says that too.
+- **Settings:** one **Inventory** section on the Settings page holds Transfer sources, Pack Size, **Predictive Inventory** (a switch per destination location, lookback weeks 4, cover weeks 2, safety factor 1.0, minimum history 2 weeks, cap 2x the maximum) and Setup guide and reset. Saved in the `$app:inventory/predictive` app metafield. Reset all settings turns it off and restores the defaults.
+- **Suggested transfers:** a line the forecast made bigger reads "raised for expected sales: about N a week".
+- **Not read by the low badge or setup:** those skip the sales read.
+- **Dev store note:** variants are judged by their Shopify creation date, so the dev store's imported products (2026-11-24) get no forecast until they are old enough for the minimum history (from 2026-12-01 with a minimum of 1 week).
+- **Release:** `read_orders` is in `shopify.app.toml` (dev app) only. Production's config gets it at release, after testing; the store then approves the permission. Until then production shows the "could not read sales" note if someone turns the switch on.
+
 ### Settings page layout
 
 Every section on Settings is folded behind a disclosure triangle and starts closed: **Sampler Kits** (all kits together, one triangle), **Transfer sources** and **Pack Size**. Kit size is now a typed number (1 to 48) on each kit and in Create kit (`CollapsibleSection`, built on the browser's details/summary because Polaris has no accordion). Contents stay loaded while folded, so unsaved edits survive. Checklist: open and close each card; edit a field, fold the card, reopen it and the edit is still there.

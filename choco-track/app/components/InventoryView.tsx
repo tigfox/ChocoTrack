@@ -111,8 +111,8 @@ function LoadedInventory({ report, collections, shopHandle, refreshing, onRefres
   const summary = lowSummary(variants.filter(isMonitored), levels, pending);
   const needTargets = productsWithoutTargets(products);
   const plan = useMemo(
-    () => planTransfers({ products, levels, pending, sourceIds: report.sourceIds, locations: report.locations, packSizes: report.packSizes }),
-    [products, levels, pending, report.sourceIds, report.locations, report.packSizes],
+    () => planTransfers({ products, levels, pending, sourceIds: report.sourceIds, locations: report.locations, packSizes: report.packSizes, forecasts: report.forecasts }),
+    [products, levels, pending, report.sourceIds, report.locations, report.packSizes, report.forecasts],
   );
   const truncated = products.filter((p) => p.truncated);
   const trackedIds = useMemo(() => new Set(products.map((p) => p.id)), [products]);
@@ -329,6 +329,8 @@ function LoadedInventory({ report, collections, shopHandle, refreshing, onRefres
         locations={report.locations}
         variants={variants}
         hasSources={report.sourceIds.length > 0}
+        forecasts={report.forecasts}
+        {...(report.forecastNote ? { forecastNote: report.forecastNote } : {})}
         shopHandle={shopHandle}
         onClose={() => setTransfersOpen(false)}
         onCreate={createTransfers}

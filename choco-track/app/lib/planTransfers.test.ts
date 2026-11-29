@@ -43,3 +43,15 @@ describe('planTransfers', () => {
     expect(planTransfers({ products: [product], levels, pending: {}, sourceIds: [W], locations: [{ id: W }, { id: M }] }).transfers[0]?.lines[0]?.quantity).toBe(26);
   });
 });
+
+describe('planTransfers with forecasts', () => {
+  const levels = { mini: { [W]: { available: 80, incoming: 0 }, [M]: { available: 4, incoming: 0 } } };
+  const base = { products: [product], levels, pending: {}, sourceIds: [W], locations: [{ id: W }, { id: M }] };
+  it('fills up to the forecast level and marks the line predicted', () => {
+    const forecasts = { mini: { [M]: { weeklyAvg: 20, orderUpTo: 50 } } };
+    expect(planTransfers({ ...base, forecasts }).transfers).toEqual([{ originId: W, destinationId: M, lines: [{ variantId: 'mini', quantity: 46, predicted: true }] }]);
+  });
+  it('is the same as before when there are no forecasts', () => {
+    expect(planTransfers({ ...base, forecasts: {} })).toEqual(planTransfers(base));
+  });
+});

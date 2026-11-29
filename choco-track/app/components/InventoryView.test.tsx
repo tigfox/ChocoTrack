@@ -1,4 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
+import { DEFAULT_PREDICTIVE } from "../domain/predictive";
 import type { SetupState } from "../domain/setup";
 import type { InventoryReport, ReportProduct } from "../shopify/trackedCatalog";
 
@@ -21,6 +22,8 @@ const report = (over: Partial<InventoryReport> = {}): InventoryReport => ({
   locations,
   sourceIds: [],
   packSizes: { defaultSize: 1, groups: [] },
+  predictive: DEFAULT_PREDICTIVE,
+  forecasts: {},
   products: [product(LOW_TARGETS)],
   levels: { v1: { [M]: { available: 2, incoming: 0 } } },
   pending: {},

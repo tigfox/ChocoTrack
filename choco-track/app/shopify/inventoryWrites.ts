@@ -3,8 +3,9 @@ import { numericId, sanitize } from './catalog';
 import type { GraphqlClient } from './client';
 import { assertNoUserErrors, ShopifyApiError, type UserError } from './errors';
 import { serializePackSizes, type PackSizes } from '../domain/packSizes';
+import { serializePredictive, type PredictiveSettings } from '../domain/predictive';
 import { serializeSetup, type SetupState } from '../domain/setup';
-import { PACK_SIZES_METAFIELD, SETUP_METAFIELD, SOURCES_METAFIELD, TARGETS_METAFIELD, TRACKED_METAFIELD, TRANSFER_TAG, UNTRACKED_METAFIELD } from './trackedCatalog';
+import { PACK_SIZES_METAFIELD, PREDICTIVE_METAFIELD, SETUP_METAFIELD, SOURCES_METAFIELD, TARGETS_METAFIELD, TRACKED_METAFIELD, TRANSFER_TAG, UNTRACKED_METAFIELD } from './trackedCatalog';
 
 const SET_METAFIELDS = `#graphql
   mutation SetMetafields($metafields: [MetafieldsSetInput!]!) {
@@ -157,6 +158,19 @@ export const savePackSizes = async (client: GraphqlClient, packSizes: PackSizes)
     ...PACK_SIZES_METAFIELD,
     type: 'json',
     value: serializePackSizes(packSizes),
+  });
+};
+
+/** Saves the Predictive Inventory locations and tunables with the app installation (no database). */
+export const savePredictive = async (client: GraphqlClient, settings: PredictiveSettings): Promise<void> => {
+  const { currentAppInstallation } = await client<{ currentAppInstallation: { id: string } }>(
+    '#graphql\n query AppInstallationId { currentAppInstallation { id } }',
+  );
+  await setMetafield(client, 'Save Predictive Inventory settings', {
+    ownerId: currentAppInstallation.id,
+    ...PREDICTIVE_METAFIELD,
+    type: 'json',
+    value: serializePredictive(settings),
   });
 };
 

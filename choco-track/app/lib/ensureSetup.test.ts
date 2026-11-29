@@ -1,4 +1,5 @@
 import { fakeClient } from '../shopify/fakeClient';
+import { DEFAULT_PREDICTIVE } from '../domain/predictive';
 import type { InventoryReport, ReportProduct } from '../shopify/trackedCatalog';
 import { ensureSetupState } from './ensureSetup';
 
@@ -8,7 +9,7 @@ const monitored: ReportProduct = {
   variants: [{ id: 'v', productId: 'p', productTitle: 'Rum', title: 'Mini', sku: 's', inventoryItemId: 'i', digest: null, targets: { [L]: { min: 1, max: 2 } } }],
 };
 const report = (over: Partial<InventoryReport> = {}): InventoryReport => ({
-  locations: [], sourceIds: [], packSizes: { defaultSize: 1, groups: [] }, products: [], levels: {}, pending: {}, ...over,
+  locations: [], sourceIds: [], packSizes: { defaultSize: 1, groups: [] }, predictive: DEFAULT_PREDICTIVE, forecasts: {}, products: [], levels: {}, pending: {}, ...over,
 });
 const saved = { currentAppInstallation: { id: 'gid://shopify/AppInstallation/1' } };
 const setOk = { metafieldsSet: { metafields: [{ key: 'setup', compareDigest: null }], userErrors: [] } };

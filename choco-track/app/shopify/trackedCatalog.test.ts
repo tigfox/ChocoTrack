@@ -1,4 +1,5 @@
 import { ShopifyApiError } from './errors';
+import { DEFAULT_PREDICTIVE } from '../domain/predictive';
 import { fakeClient } from './fakeClient';
 import {
   TooManyDraftsError,
@@ -169,11 +170,23 @@ describe('loadTransferSettings', () => {
     await expect(loadTransferSettings(client)).resolves.toEqual({
       sourceIds: [W],
       packSizes: { defaultSize: 10, groups: [{ size: 50, variantIds: ['gid://shopify/ProductVariant/1'] }] },
+      predictive: DEFAULT_PREDICTIVE,
     });
   });
   it('ships one at a time, with no groups, when none are saved', async () => {
     const client = fakeClient({ currentAppInstallation: { metafield: null, packSizes: null } });
-    await expect(loadTransferSettings(client)).resolves.toEqual({ sourceIds: [], packSizes: { defaultSize: 1, groups: [] } });
+    await expect(loadTransferSettings(client)).resolves.toEqual({
+      sourceIds: [],
+      packSizes: { defaultSize: 1, groups: [] },
+      predictive: DEFAULT_PREDICTIVE,
+    });
+  });
+  it('reads the Predictive Inventory settings, replacing anything invalid with its default', async () => {
+    const saved = JSON.stringify({ enabledLocationIds: [W], coverWeeks: 3, lookbackWeeks: 99 });
+    const client = fakeClient({ currentAppInstallation: { metafield: null, packSizes: null, predictive: { value: saved } } });
+    await expect(loadTransferSettings(client)).resolves.toMatchObject({
+      predictive: { ...DEFAULT_PREDICTIVE, enabledLocationIds: [W], coverWeeks: 3 },
+    });
   });
 });
 
@@ -239,6 +252,38 @@ describe('loadInventoryReport', () => {
     const report = await loadInventoryReport(routedClient(routes({ 'query DraftTransfers': many })));
     expect(report.draftsError).toMatch(/more than 50 open draft transfers/);
     vi.restoreAllMocks();
+  });
+  describe('Predictive Inventory', () => {
+    const on = { currentAppInstallation: { metafield: { value: JSON.stringify([M]) }, predictive: { value: JSON.stringify({ enabledLocationIds: [W] }) } } };
+    const order = { cancelledAt: null, refunds: [], fulfillments: [{ status: 'SUCCESS', location: { id: W }, fulfillmentLineItems: { nodes: [{ quantity: 40, lineItem: { variant: { id: 'v1' } } }] } }] };
+    const sales = { 'query SalesHistory': { orders: { nodes: [order], pageInfo: { hasNextPage: false, endCursor: null } } } };
+    it('reads no sales and has no forecasts while it is off everywhere', async () => {
+      const client = routedClient(routes());
+      const report = await loadInventoryReport(client);
+      expect(report.forecasts).toEqual({});
+      expect(report.forecastNote).toBeUndefined();
+      expect(client.calls.some((c) => c.query.includes('SalesHistory'))).toBe(false);
+    });
+    it('forecasts the locations it is on for', async () => {
+      const report = await loadInventoryReport(routedClient(routes({ 'query SourceLocations': on, ...sales })));
+      expect(report.predictive.enabledLocationIds).toEqual([W]);
+      expect(report.forecasts).toEqual({ v1: { [W]: { weeklyAvg: 10, orderUpTo: 20 } } });
+    });
+    it('can skip the sales read for callers that only need counts', async () => {
+      const client = routedClient(routes({ 'query SourceLocations': on, ...sales }));
+      const report = await loadInventoryReport(client, { forecasts: false });
+      expect(report.forecasts).toEqual({});
+      expect(client.calls.some((c) => c.query.includes('SalesHistory'))).toBe(false);
+    });
+    it('still returns the report, with a note, when orders cannot be read', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const denied = { 'query SalesHistory': new ShopifyApiError('Access denied for orders field. Required access: `read_orders` access scope.') };
+      const report = await loadInventoryReport(routedClient(routes({ 'query SourceLocations': on, ...denied })));
+      expect(report.forecasts).toEqual({});
+      expect(report.forecastNote).toMatch(/plain maximums/);
+      expect(report.products).toHaveLength(1);
+      vi.restoreAllMocks();
+    });
   });
   it('makes no product reads when nothing is flagged', async () => {
     const client = routedClient(routes({ 'query FlaggedProducts': { products: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } } }));

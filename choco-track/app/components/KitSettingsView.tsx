@@ -7,20 +7,20 @@ import { KitSettingsCard } from "./KitSettingsCard";
 import { LinkKitModal } from "./LinkKitModal";
 import type { PackSizes } from "../domain/packSizes";
 import type { VariantLabel } from "../shopify/variantLabels";
-import { PackSizeCard } from "./PackSizeCard";
-import { SetupSettingsCard } from "./SetupSettingsCard";
-import { SourceLocationsCard } from "./SourceLocationsCard";
+import type { PredictiveSettings } from "../domain/predictive";
+import { InventorySettings } from "./InventorySettings";
 
 interface Props {
   readonly workspace: Workspace;
   readonly sourceIds: readonly string[];
   readonly packSizes: PackSizes;
+  readonly predictive: PredictiveSettings;
   readonly labels: Readonly<Record<string, VariantLabel>>;
   /** Reloads the saved settings after a reset (the route supplies it). */
   readonly onSettingsReset?: () => Promise<void> | void;
 }
 
-export function KitSettingsView({ workspace, sourceIds, packSizes, labels, onSettingsReset }: Props) {
+export function KitSettingsView({ workspace, sourceIds, packSizes, predictive, labels, onSettingsReset }: Props) {
   // The source and pack size cards keep their own edits, so they start again from the cleared settings after a reset.
   const [settingsVersion, setSettingsVersion] = useState(0);
   const settingsReset = async () => {
@@ -72,9 +72,16 @@ export function KitSettingsView({ workspace, sourceIds, packSizes, labels, onSet
             </s-stack>
           </s-stack>
         </CollapsibleSection>
-        <SourceLocationsCard key={`sources-${settingsVersion}`} locations={workspace.locations} sourceIds={sourceIds} />
-        <PackSizeCard key={`packs-${settingsVersion}`} packSizes={packSizes} labels={labels} collections={workspace.collections} />
-        <SetupSettingsCard onReset={settingsReset} />
+        <InventorySettings
+          locations={workspace.locations}
+          collections={workspace.collections}
+          sourceIds={sourceIds}
+          packSizes={packSizes}
+          predictive={predictive}
+          labels={labels}
+          version={settingsVersion}
+          onReset={settingsReset}
+        />
         <LinkKitModal
           open={linking}
           existing={workspace.kits}

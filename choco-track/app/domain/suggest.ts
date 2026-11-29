@@ -10,6 +10,11 @@ export interface SuggestInput {
   readonly locationIds: readonly string[];
   /** Pack size a variant ships in. Quantities are whole multiples of it. Missing, or not a whole number of 1 or more, means 1. */
   readonly multipleOf?: (variant: TrackedVariant) => number;
+  /**
+   * Predictive Inventory: the level to fill a variant up to at a destination, in place of its maximum. A level at or
+   * below the maximum, or undefined, changes nothing. A destination still only gets a transfer when it is below its minimum.
+   */
+  readonly orderUpTo?: (variantId: string, locationId: string) => number | undefined;
 }
 
 export interface TransferLine {
@@ -17,6 +22,8 @@ export interface TransferLine {
   readonly quantity: number;
   /** Set when rounding up to a whole multiple took the destination past its maximum, to avoid leaving it below its minimum. */
   readonly overMax?: true;
+  /** Set when the forecast raised the level and this line brings the destination past its plain maximum. */
+  readonly predicted?: true;
 }
 
 export interface SuggestedTransfer {
@@ -45,6 +52,7 @@ interface Give {
   readonly destinationId: string;
   readonly quantity: number;
   readonly overMax: boolean;
+  readonly predicted: boolean;
 }
 
 interface Plan {
@@ -101,12 +109,14 @@ const planVariant = (v: TrackedVariant, input: SuggestInput, destinations: reado
         (input.levels[v.id]?.[destinationId]?.incoming ?? 0) +
         (input.pending[v.id]?.[destinationId] ?? 0);
       if (have >= target.min) return plan;
-      const { quantity: wanted, overMax } = aim(have, target.min, target.max, m);
+      const raised = input.orderUpTo?.(v.id, destinationId);
+      const max = raised !== undefined && raised > target.max ? raised : target.max;
+      const { quantity: wanted, overMax } = aim(have, target.min, max, m);
       const drawn = draw(wanted, plan.surplus, input.sourceIds);
       const received = wanted - drawn.remaining;
       return {
         surplus: drawn.surplus,
-        gives: [...plan.gives, ...drawn.taken.map((t) => ({ variantId: v.id, destinationId, overMax: overMax && have + received > target.max, ...t }))],
+        gives: [...plan.gives, ...drawn.taken.map((t) => ({ variantId: v.id, destinationId, overMax: overMax && have + received > max, predicted: have + received > target.max && max > target.max, ...t }))],
         shortfalls:
           drawn.remaining > 0
             ? [...plan.shortfalls, { variantId: v.id, destinationId, quantity: drawn.remaining, stillLow: have + received < target.min }]
@@ -130,7 +140,12 @@ export const suggestTransfers = (input: SuggestInput): SuggestResult => {
     destinations.flatMap((destinationId): SuggestedTransfer[] => {
       const lines = gives
         .filter((g) => g.originId === originId && g.destinationId === destinationId)
-        .map(({ variantId, quantity, overMax }): TransferLine => (overMax ? { variantId, quantity, overMax } : { variantId, quantity }));
+        .map(({ variantId, quantity, overMax, predicted }): TransferLine => ({
+          variantId,
+          quantity,
+          ...(overMax ? { overMax: true as const } : {}),
+          ...(predicted ? { predicted: true as const } : {}),
+        }));
       return lines.length > 0 ? [{ originId, destinationId, lines }] : [];
     }),
   );

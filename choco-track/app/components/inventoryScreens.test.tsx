@@ -1,4 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
+import { DEFAULT_PREDICTIVE } from "../domain/predictive";
 import { suggestTransfers } from "../domain/suggest";
 import { buildReportGroups } from "../lib/reportRows";
 import type { ReportProduct, ReportVariant } from "../shopify/trackedCatalog";
@@ -151,6 +152,17 @@ describe("SuggestedTransfersModal", () => {
     expect(html).toContain("rounded up to a full box so Market Store stays at its minimum");
     expect(render()).not.toContain("rounded up");
   });
+  it("says when the forecast raised a line, with the weekly sales behind it", () => {
+    const raised = { transfers: [{ originId: W, destinationId: M, lines: [{ variantId: "mini", quantity: 90, predicted: true as const }] }], shortfalls: [] };
+    const forecasts = { mini: { [M]: { weeklyAvg: 19.6, orderUpTo: 94 } } };
+    const html = render({ plan: raised, forecasts });
+    expect(html).toContain("raised for expected sales: about 20 a week");
+    expect(render()).not.toContain("raised for expected sales");
+  });
+  it("shows why Predictive Inventory was not used when it could not read sales", () => {
+    expect(render({ forecastNote: "Predictive Inventory is on, but sales history could not be read." })).toContain("sales history could not be read");
+    expect(render()).not.toContain("Predictive Inventory is on");
+  });
   it("tells people quantities follow the pack sizes from Settings", () => {
     expect(render()).toContain("Quantities follow the pack sizes on the Settings page");
   });
@@ -251,7 +263,7 @@ vi.mock("../hooks/useSettingsAction", () => ({ useSettingsAction: () => ({ busy:
 describe("KitSettingsView", () => {
   const kit = (id: string, title: string, kitSize: number) => ({ id, title, sku: `S${kitSize}`, kitSize, inventoryItemId: `i${id}`, productId: "p", price: "1.00" }) as never;
   const workspace = { locations, collections: [], kits: [kit("a", "Sampler 6", 6), kit("b", "Sampler 8", 8)], stock: {} };
-  const html = renderToStaticMarkup(<KitSettingsView workspace={workspace} sourceIds={[]} packSizes={{ defaultSize: 1, groups: [] }} labels={{}} />);
+  const html = renderToStaticMarkup(<KitSettingsView workspace={workspace} sourceIds={[]} packSizes={{ defaultSize: 1, groups: [] }} predictive={DEFAULT_PREDICTIVE} labels={{}} />);
   it("folds every kit behind one closed Sampler Kits section", () => {
     expect(html).toContain(">Sampler Kits</summary>");
     expect(html.match(/>Sampler Kits<\/summary>/g)).toHaveLength(1);
@@ -268,8 +280,15 @@ describe("KitSettingsView", () => {
     expect(button).toBeGreaterThan(html.indexOf(">Sampler Kits</summary>"));
     expect(button).toBeLessThan(html.indexOf("Transfer sources"));
   });
+  it("puts transfer sources, pack sizes, Predictive Inventory and the reset card together under one Inventory heading", () => {
+    const at = (text: string) => html.indexOf(text);
+    expect(at("<s-heading>Inventory</s-heading>")).toBeGreaterThan(at(">Sampler Kits</summary>"));
+    const order = ["<s-heading>Inventory</s-heading>", ">Transfer sources</summary>", ">Pack Size</summary>", ">Predictive Inventory</summary>", ">Setup guide and reset</summary>"].map(at);
+    expect(order.every((n) => n > -1)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
   it("opens the section with a warning when there are no kits, so the button is in reach", () => {
-    const empty = renderToStaticMarkup(<KitSettingsView workspace={{ ...workspace, kits: [] }} sourceIds={[]} packSizes={{ defaultSize: 1, groups: [] }} labels={{}} />);
+    const empty = renderToStaticMarkup(<KitSettingsView workspace={{ ...workspace, kits: [] }} sourceIds={[]} packSizes={{ defaultSize: 1, groups: [] }} predictive={DEFAULT_PREDICTIVE} labels={{}} />);
     expect(empty).toMatch(/<details[^>]* open/);
     expect(empty).toContain("No kits yet");
     expect(empty).toContain(">Create a new kit</s-button>");
