@@ -2,7 +2,7 @@
 
 A second section of ChocoTrack, and its main purpose: watch selected inventory against per-location targets, flag what is low, and suggest transfers between locations. The Sampler Builder (`sampler_builder.md`) stays as it is.
 
-**Status (2026-11-24): development is done and deployed (follow-ups since 2026-11-24: Pack Size groups, an Untracked checkbox per variant, a warning before Done editing drops unsaved rows, and an Add products list sorted by title with Show more; see the Change 2 and Change 3 sections). 731 unit tests and 22 browser tests pass. Next is the live store (`StoreTasks.pdf`, then install). Earlier status (2026-11-24): all development is done, the app is live and hardened at `https://chocotrack.franson.nyc`, and the owner has tested Inventory, Assemble, Disassemble, Settings and printing on it in the dev store (all good). Next is acceptance testing by the store team using the checklist below.** Phases I0 to I6 (2026-11-13) plus the follow-up changes of 2026-11-17 are complete: draft-transfer links, pack sizes (called "Send in multiples of" then, "Pack Size" since 2026-11-24), a folded-up Settings page titled "ChocoTrack Settings", and typed kit sizes (1 to 48). (547 unit and render tests passed at that time.) See `sampler_builder.md`, Phase 7 and "Security review", for hosting, the review and what is deferred (custom distribution for the real store, a larger Droplet, a second dev store for the cross-shop test).
+**Update (2026-11-27): the setup guide and Reset all settings are built and tested on the dev app, in PR #31, not yet merged or deployed (see Change 4 and `inventory_onboarding_plan.md`); the dev store was reset for onboarding tests; `./start.sh` starts the dev server. Earlier status follows.** **Status (2026-11-24): development is done and deployed (follow-ups since 2026-11-24: Pack Size groups, an Untracked checkbox per variant, a warning before Done editing drops unsaved rows, and an Add products list sorted by title with Show more; see the Change 2 and Change 3 sections). 731 unit tests and 22 browser tests pass. Next is the live store (`StoreTasks.pdf`, then install). Earlier status (2026-11-24): all development is done, the app is live and hardened at `https://chocotrack.franson.nyc`, and the owner has tested Inventory, Assemble, Disassemble, Settings and printing on it in the dev store (all good). Next is acceptance testing by the store team using the checklist below.** Phases I0 to I6 (2026-11-13) plus the follow-up changes of 2026-11-17 are complete: draft-transfer links, pack sizes (called "Send in multiples of" then, "Pack Size" since 2026-11-24), a folded-up Settings page titled "ChocoTrack Settings", and typed kit sizes (1 to 48). (547 unit and render tests passed at that time.) See `sampler_builder.md`, Phase 7 and "Security review", for hosting, the review and what is deferred (custom distribution for the real store, a larger Droplet, a second dev store for the cross-shop test).
 
 ## Decisions (from the store team)
 
@@ -181,6 +181,10 @@ Its saved targets are kept, so unticking the box restores it as it was.
 
 Human test checklist step 6 changes: quantities are whole packs of each variant's group size (default 1), a line that was rounded up says so, and after creating a draft the **Open draft** link opens it in Shopify. New steps: on **Settings**, make a pack size group (for example 100), add the minis to it with **Add products**, save, reload (the group and the variant names stay) and see the suggestions change; try 0 or 2.5 (a message, nothing saved), and add a variant that is already in another group (it moves).
 
+### Change 4: setup guide, and no alerts until it is finished (built 2026-11-27, waiting for review and human testing)
+
+A four-step **Setup guide** on the Inventory homepage (products, targets, optional transfers, **Turn on alerts**), built to Shopify's setup guide pattern. Until alerts are turned on, nothing alerts: no sidebar count (it reads `Inventory (setup)`), red banner, Low or Over max marks, Low only filter, Suggest transfers or nudges, and the table is hidden until a product is flagged. Stored as `$app:inventory/setup`; a store already in use is set up automatically (decided once at the first look). **Settings > Setup guide** restarts it. Settings > **Setup guide and reset** also has **Reset all settings** (behind a confirmation) to start over as a new install. Plan, as-built notes and the human checklist: [`inventory_onboarding_plan.md`](inventory_onboarding_plan.md).
+
 ### Settings page layout
 
 Every section on Settings is folded behind a disclosure triangle and starts closed: **Sampler Kits** (all kits together, one triangle), **Transfer sources** and **Pack Size**. Kit size is now a typed number (1 to 48) on each kit and in Create kit (`CollapsibleSection`, built on the browser's details/summary because Polaris has no accordion). Contents stay loaded while folded, so unsaved edits survive. Checklist: open and close each card; edit a field, fold the card, reopen it and the edit is still there.
@@ -192,6 +196,32 @@ Every section on Settings is folded behind a disclosure triangle and starts clos
 - Rounding up can put a destination above its maximum; this is deliberate and flagged on the line.
 - Overrides match the variant name only, so renaming a variant in Shopify silently moves it back to the default.
 
+## Future development (planned, not started)
+
+### Inventory history graphs (requested by the store team, 2026-11-27)
+
+**Not built; implementation has not begun.** A page that graphs inventory levels over the last **30, 60 or 90 days** for an **arbitrary set of products**, at **each location**.
+
+**What the store team asked for**
+- Pick any set of products (not only tracked ones), choose 30 / 60 / 90 days, and see the stock level over time at every location.
+
+**Proposed shape (to confirm with the store team)**
+- A new **History** page (sidebar link), with a product picker (the same search as **Add products**, by name, SKU, barcode or collection), a 30 / 60 / 90 day switch, and one chart per location with a line per selected product. Where one product is selected, its minimum and maximum for that location are drawn as reference lines.
+- Measure: **available**, to match the Inventory report. Possibly an **on hand** toggle.
+- Charts follow the `dataviz` skill (accessible colors, light and dark, a table fallback). Location choice is remembered per browser, like the Inventory columns.
+
+**The hard part is the data, not the chart.** The app keeps no business records, and I have not verified that Shopify's Admin API exposes daily quantity history. Two routes, to be settled in a short spike before any build:
+1. **Read history from Shopify** (inventory adjustment history, or ShopifyQL if it offers a quantity-over-time dataset). Nothing to store, and the past 90 days exist on day one. Needs confirming that it is complete (sales, transfers, adjustments, receipts) and what scopes it needs.
+2. **Record our own daily snapshots** with a scheduled job on the Droplet. This needs a data store, which breaks the "Shopify only, no app database" decision, and there would be **no history until about 90 days after it starts**. Needs an explicit decision.
+
+**Open questions**
+- [ ] Is one chart per location (a line per product) or one chart per product (a line per location) easier to read for the store team? Maybe both, with a switch.
+- [ ] How many products at once (5? 20?) before the chart is unreadable?
+- [ ] Should minimum and maximum be drawn on multi-product charts?
+- [ ] If only snapshots are possible, is a graph that fills in over 90 days acceptable?
+
+**Phases when it is scheduled:** H0 spike on the data source; H1 pure series and range helpers (tested first); H2 the data read or snapshot job; H3 page and charts; H4 browser test, docs, review.
+
 ## Later
 
-Email or Slack alerts from a scheduled job, a history of counts and trends, auto-marking transfers ready, reorder suggestions for supplier purchase orders.
+Email or Slack alerts from a scheduled job, a history of counts and trends (see the graphs item above), auto-marking transfers ready, reorder suggestions for supplier purchase orders.
