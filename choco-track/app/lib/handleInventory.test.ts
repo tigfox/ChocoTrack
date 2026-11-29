@@ -290,6 +290,19 @@ describe('handleInventory', () => {
       expect(out).toMatchObject({ ok: true, message: expect.stringContaining('plain minimums and maximums') });
       vi.restoreAllMocks();
     });
+    it('leaves a variant off a transfer to a location that does not stock it', async () => {
+      const C = 'gid://shopify/Location/3';
+      const routes = reportRoutes({
+        'query Locations': { locations: { nodes: [W, M, C].map((id) => ({ id, name: id, isActive: true })) } },
+        'query TrackedProducts': { nodes: [productNode({ [W]: { min: 0, max: 100 }, [M]: { min: 10, max: 30 }, [C]: { min: 10, max: 30 } })] },
+        'mutation CreateDraftTransfer': created,
+      });
+      const client = routedClient(routes);
+      const out = await handleInventory(client, { intent: 'createTransfers', key: KEY });
+      expect(out).toMatchObject({ ok: true, created: [{ originId: W, destinationId: M }] });
+      expect(out.ok && out.created).toHaveLength(1); // nothing is drafted to the location that has no stock record
+      expect(client.calls.filter((c) => c.query.includes('CreateDraftTransfer'))).toHaveLength(1);
+    });
     it('ships in the pack size of the saved group the variant is in', async () => {
       const wide = productNode({ [W]: { min: 0, max: 1000 }, [M]: { min: 10, max: 330 } });
       const routes = reportRoutes({
@@ -335,6 +348,8 @@ describe('handleInventory', () => {
       const routes = reportRoutes({
         'query Locations': { locations: { nodes: [W, M, C].map((id) => ({ id, name: id, isActive: true })) } },
         'query TrackedProducts': { nodes: [productNode({ [W]: { min: 0, max: 100 }, [M]: { min: 10, max: 30 }, [C]: { min: 10, max: 30 } })] },
+        // The third location stocks it (at 0), which a transfer needs.
+        'query TrackedLevels': { nodes: [{ ...levelsNode(80, 4), inventoryItem: { inventoryLevels: { nodes: [...levelsNode(80, 4).inventoryItem.inventoryLevels.nodes, { location: { id: C }, quantities: [{ name: 'available', quantity: 0 }, { name: 'incoming', quantity: 0 }] }] } } }] },
         'mutation CreateDraftTransfer': flaky,
       });
       // The warehouse can cover both the market (26) and the third location (30), which needs two drafts.

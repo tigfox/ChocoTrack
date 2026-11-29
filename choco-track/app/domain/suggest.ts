@@ -54,11 +54,19 @@ export interface HeldBack {
   readonly expectedSales: number;
 }
 
+/** A tracked variant with a target at a destination where it is not stocked in Shopify, so it cannot be put on a transfer there. */
+export interface NotStocked {
+  readonly variantId: string;
+  readonly destinationId: string;
+}
+
 export interface SuggestResult {
   readonly transfers: readonly SuggestedTransfer[];
   readonly shortfalls: readonly Shortfall[];
   /** Left off when there is nothing to report. */
   readonly heldBack?: readonly HeldBack[];
+  /** Left off when there is nothing to report. */
+  readonly notStocked?: readonly NotStocked[];
 }
 
 interface Give {
@@ -78,6 +86,7 @@ interface Plan {
   readonly gives: readonly Give[];
   readonly shortfalls: readonly Shortfall[];
   readonly heldBack: readonly HeldBack[];
+  readonly notStocked: readonly NotStocked[];
 }
 
 const usableMultiple = (m: number): number => (Number.isInteger(m) && m >= 1 ? m : 1);
@@ -129,16 +138,33 @@ const draw = (need: number, surplus: Plan['surplus'], sourceIds: readonly string
     { remaining: need, surplus, taken: [] as ReadonlyArray<{ originId: string; quantity: number }> },
   );
 
+/** Stock at a destination plus what is already on the way to it. */
+const haveAt = (v: TrackedVariant, input: SuggestInput, destinationId: string): number =>
+  (input.levels[v.id]?.[destinationId]?.available ?? 0) +
+  (input.levels[v.id]?.[destinationId]?.incoming ?? 0) +
+  (input.pending[v.id]?.[destinationId] ?? 0);
+
+/**
+ * Destinations already below their minimum come first, so a shared source's stock goes to what is out now before it goes to
+ * what is only expected to run short. Otherwise the order is the destinations' own.
+ */
+const byUrgency = (v: TrackedVariant, input: SuggestInput, destinations: readonly string[]): readonly string[] => {
+  const lowNow = (id: string): boolean => {
+    const target = v.targets[id];
+    return target !== undefined && haveAt(v, input, id) < target.min;
+  };
+  return [...destinations.filter(lowNow), ...destinations.filter((id) => !lowNow(id))];
+};
+
 const planVariant = (v: TrackedVariant, input: SuggestInput, destinations: readonly string[]): Plan => {
   const m = usableMultiple(input.multipleOf?.(v) ?? 1);
-  return destinations.reduce<Plan>(
+  return byUrgency(v, input, destinations).reduce<Plan>(
     (plan, destinationId) => {
       const target = v.targets[destinationId];
       if (!target) return plan;
-      const have =
-        (input.levels[v.id]?.[destinationId]?.available ?? 0) +
-        (input.levels[v.id]?.[destinationId]?.incoming ?? 0) +
-        (input.pending[v.id]?.[destinationId] ?? 0);
+      // A variant Shopify has no stock record for at the destination cannot be added to a transfer there.
+      if (input.levels[v.id]?.[destinationId] === undefined) return { ...plan, notStocked: [...plan.notStocked, { variantId: v.id, destinationId }] };
+      const have = haveAt(v, input, destinationId);
       const expected = input.expectedSales?.(v.id, destinationId);
       const coming = expected ?? 0;
       if (have >= target.min && have - coming >= target.min) return plan;
@@ -170,9 +196,10 @@ const planVariant = (v: TrackedVariant, input: SuggestInput, destinations: reado
             ? [...plan.shortfalls, { variantId: v.id, destinationId, quantity: drawn.remaining, stillLow }]
             : plan.shortfalls,
         heldBack: plan.heldBack,
+        notStocked: plan.notStocked,
       };
     },
-    { surplus: initialSurplus(v, input.levels, input.sourceIds, m), gives: [], shortfalls: [], heldBack: [] },
+    { surplus: initialSurplus(v, input.levels, input.sourceIds, m), gives: [], shortfalls: [], heldBack: [], notStocked: [] },
   );
 };
 
@@ -202,5 +229,11 @@ export const suggestTransfers = (input: SuggestInput): SuggestResult => {
     }),
   );
   const heldBack = plans.flatMap((p) => p.heldBack);
-  return { transfers, shortfalls: plans.flatMap((p) => p.shortfalls), ...(heldBack.length > 0 ? { heldBack } : {}) };
+  const notStocked = plans.flatMap((p) => p.notStocked);
+  return {
+    transfers,
+    shortfalls: plans.flatMap((p) => p.shortfalls),
+    ...(heldBack.length > 0 ? { heldBack } : {}),
+    ...(notStocked.length > 0 ? { notStocked } : {}),
+  };
 };
