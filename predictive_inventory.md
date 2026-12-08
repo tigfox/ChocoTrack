@@ -1,6 +1,6 @@
 # Predictive Inventory (plan)
 
-Branch: `feat/predictive-inventory` (from `main` after PR #31). Status: **built 2026-11-29 on this branch (P0-P5 and Revision 2), waiting for review, then a dev-app browser test.** Written 2026-11-28.
+Branch: `feat/predictive-inventory` (from `main` after PR #31). Status: **live in production (2026-12-07).** Built 2026-11-29 (P0-P5 and Revision 2), tested on the dev app, merged in PR #32 and deployed; `read_orders` was added to the production app config and approved by the store, and Predictive Inventory was confirmed working in production by the owner. The browser suite against production passes 27 of 28; the one failure is a test timing race (see inventory_tracker.md, Change 5), not an app fault. Written 2026-11-28.
 
 ## Goal
 
