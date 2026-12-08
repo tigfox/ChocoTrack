@@ -1,6 +1,6 @@
 # Production configuration for the Droplet. Deploy with: shopify app deploy --config chocotrack-production
 # The dev app (shopify.app.toml) rewrites its URLs on every `shopify app dev`, so production has its own app.
-# Scopes and webhooks must stay identical to shopify.app.toml, EXCEPT read_orders (Predictive Inventory), which is on the dev app only until that feature has been tested and reviewed; add it here at release. The client_id is public; the secret is not in git.
+# Scopes and webhooks must stay identical to shopify.app.toml, including read_orders (Predictive Inventory, added here at its release; the store approves the new permission). The client_id is public; the secret is not in git.
 
 client_id = "5f99bca8fb01ba7fb7bf235212689df5"
 name = "ChocoTrack Production"
@@ -8,7 +8,7 @@ application_url = "https://chocotrack.franson.nyc"
 embedded = true
 
 [access_scopes]
-scopes = "read_products,write_products,read_inventory,write_inventory,read_locations,read_inventory_transfers,write_inventory_transfers"
+scopes = "read_products,write_products,read_inventory,write_inventory,read_locations,read_inventory_transfers,write_inventory_transfers,read_orders"
 use_legacy_install_flow = false
 
 [auth]
