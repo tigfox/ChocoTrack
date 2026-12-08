@@ -1,0 +1,122 @@
+<!doctype html>
+<!-- Source for ChocoTrack-Inventory-Transfers.pdf. Rebuild (from this folder):
+"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --disable-gpu --no-pdf-header-footer --print-to-pdf=ChocoTrack-Inventory-Transfers.pdf inventory-transfers.html -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Building transfers with ChocoTrack Inventory</title>
+<style>
+  @page { size: Letter; margin: 0.6in 0.65in; }
+  * { box-sizing: border-box; }
+  body { font: 10.5pt/1.45 -apple-system, "Helvetica Neue", Arial, sans-serif; color: #202223; margin: 0; }
+  h1 { font-size: 21pt; margin: 0 0 4pt; color: #3b2417; }
+  .sub { color: #6d7175; margin: 0 0 12pt; }
+  h2 { font-size: 13.5pt; margin: 16pt 0 6pt; color: #3b2417; border-bottom: 1.5px solid #e1d6cd; padding-bottom: 3pt; break-after: avoid; }
+  p { margin: 0 0 6pt; }
+  ol, ul { margin: 0 0 6pt; padding-left: 16pt; }
+  li { margin-bottom: 3pt; }
+  img { display: block; width: 100%; border: 1px solid #d9d9d9; border-radius: 6px; }
+  figure { margin: 0; break-inside: avoid; }
+  figcaption { font-size: 8.5pt; color: #6d7175; margin-top: 3pt; }
+  .row { display: grid; grid-template-columns: 1fr 2.55in; gap: 18pt; align-items: start; margin-bottom: 10pt; break-inside: avoid; }
+  .wide { margin: 6pt 0 10pt; break-inside: avoid; }
+  .wide img { width: 100%; }
+  .crop img { height: 2.7in; object-fit: cover; object-position: top left; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14pt; margin: 4pt 0 10pt; break-inside: avoid; }
+  .stack { display: grid; gap: 10pt; }
+  .pill { display: inline-block; padding: 0 6pt; border-radius: 9pt; font-size: 9pt; font-weight: 600; }
+  .low { background: #fde2e0; color: #8e1f0b; }
+  .way { background: #ffd79d; color: #5e4200; }
+  .over { background: #a4e8f2; color: #00474f; }
+  table { border-collapse: collapse; width: 100%; font-size: 9.5pt; }
+  td { border-top: 1px solid #e1e3e5; padding: 4pt 6pt 4pt 0; vertical-align: top; }
+  td:first-child { width: 1.75in; font-weight: 600; }
+  .note { background: #f4eee9; border-radius: 6px; padding: 7pt 10pt; margin: 8pt 0; }
+  .two { display: grid; grid-template-columns: 1fr 2.55in; gap: 18pt; align-items: start; }
+</style>
+</head>
+<body>
+
+<h1>Building transfers with ChocoTrack Inventory</h1>
+<p class="sub">Store manager guide</p>
+
+<p>Every store has a <b>minimum</b> and a <b>maximum</b> for each product. The goal is for each store to be stocked between its minimum and maximum on Friday.</p>
+<p>ChocoTrack looks at current stock and recent sales, then <b>suggests transfers</b>: what to send, from where, to where. You create them as <b>draft transfers in Shopify</b>, and the Warehouse team packs them.</p>
+<p>Minimums, maximums and box sizes are set in the settings panel. If a number looks wrong, tell The Boss.</p>
+
+<h2>1. Read the Inventory page</h2>
+<p>Open <b>ChocoTrack</b> in the Shopify admin. It opens on <b>Inventory</b>: a row for each product, a column for each location, and <i>available</i> with <i>min / max</i> in each cell.</p>
+<figure class="wide">
+  <img src="images/01-inventory-overview.png" alt="The Inventory page">
+  <figcaption>The red banner counts items below their minimum. <b>Show only low</b> filters the table to them.</figcaption>
+</figure>
+<ul>
+  <li><span class="pill low">Low</span> available is below the minimum.</li>
+  <li><span class="pill way">Low, restock on the way</span> below the minimum, but incoming or drafted stock will cover it.</li>
+  <li><span class="pill over">Over max</span> above the maximum. Information only.</li>
+  <li><b>Refresh</b> reloads from Shopify. The number beside <b>Inventory</b> in the sidebar is how many items are low.</li>
+</ul>
+
+<h2>2. Build the transfers</h2>
+<div class="row">
+  <div>
+    <ol>
+      <li>Click <b>Suggest transfers</b>. Wait a moment while recent sales are read; the list can grow when it finishes.</li>
+      <li>Read the list. It is grouped by route, such as <b>Factory to Market Store</b>, one line per product.</li>
+      <li>Click <b>Create draft in Shopify</b> on one route, or <b>Create all</b> for every route.</li>
+      <li>A <b>Draft transfers created</b> section appears. Click <b>Open draft</b> for each one.</li>
+      <li>In Shopify, check the quantities. <b>Move</b> is what will be sent; the columns beside it show each location before and after.</li>
+      <li>Leave the draft for the Factory team to pack. Maybe let them know you need something.</li>
+      <li>Back in ChocoTrack, click <b>Refresh</b>. Drafted quantities show as <b>+N in draft</b> and <b>Low, restock on the way</b>, and the suggestion does not come back.</li>
+    </ol>
+    <p>Quantities are whole boxes, and a store is never sent more than one box above its maximum.</p>
+  </div>
+  <div class="stack">
+    <figure><img src="images/02-suggested-transfers.png" alt="Suggested transfers"><figcaption>Steps 1&ndash;3: Suggested transfers</figcaption></figure>
+    <figure><img src="images/03-draft-created.png" alt="Draft transfers created"><figcaption>Step 4: the draft is created</figcaption></figure>
+  </div>
+</div>
+<div class="pair">
+  <figure><img src="images/04-shopify-draft.png" alt="A draft transfer in Shopify"><figcaption>Step 5: the draft in Shopify (#T0009, Factory to Market Store)</figcaption></figure>
+  <figure><img src="images/05-in-draft.png" alt="Inventory page after creating a draft"><figcaption>Step 7: after Refresh, the Market Store cells show the drafted quantity</figcaption></figure>
+</div>
+
+<h2>3. Read the badges</h2>
+<div class="two">
+  <div>
+    <p>Hover over any badge for a longer explanation.</p>
+    <table>
+      <tr><td>Low by Friday</td><td>Not below the minimum yet, but expected to be by Friday, based on recent sales.</td></tr>
+      <tr><td>Short on Friday</td><td>Even with this transfer, the item is expected to be below its minimum on Friday.</td></tr>
+      <tr><td>Rounded up</td><td>Rounded up to a full box so the store stays at its minimum.</td></tr>
+      <tr><td>N added by the Friday forecast</td><td>How many items are on the list only because of expected sales.</td></tr>
+      <tr><td>N not stocked at (store)</td><td>Left off because Shopify has no stock record there. Stock them at that store in Shopify first; hover to see which.</td></tr>
+      <tr><td>Forecast limited</td><td>Sales could not be fully read, so the list uses minimum and maximum only.</td></tr>
+    </table>
+  </div>
+  <div class="stack">
+    <figure>
+      <img src="images/06-forecast-suggestions.png" alt="Suggested transfers with badges">
+      <figcaption>Badges at the top and <b>Low by Friday</b> on lines. (The orange <b>Simulated sales</b> badge is from a test copy of the app; you will not see it.)</figcaption>
+    </figure>
+    <figure>
+      <img src="images/07-low-by-friday-tooltip.png" alt="Tooltip on a Low by Friday badge">
+      <figcaption>Hover over a badge to see how many are expected to sell.</figcaption>
+    </figure>
+  </div>
+</div>
+
+<h2>4. When there is not enough to send</h2>
+<p>These sections appear below the list. They need a decision from <b>The Boss</b>.</p>
+<ul>
+  <li><b>Not enough stock at the source locations</b>: lists what is still short, and whether the store will still be below its minimum. Order or produce more.</li>
+  <li><b>Not sent: already at the most the shelf should hold</b>: the item will sell out before Friday, but the store already has a box above its maximum. If this repeats, the maximum or box size is too small.</li>
+  <li><b>No source locations set</b> or <b>Transfer suggestions are off</b>: the app is not fully set up.</li>
+</ul>
+
+<div class="note">
+  <b>Before you create drafts:</b> click <b>Refresh</b> if you have been away or someone else is also building transfers, so drafts they made are counted. Creating a draft recalculates from fresh data, so final quantities can differ slightly from what you saw.
+</div>
+
+</body>
+</html>
