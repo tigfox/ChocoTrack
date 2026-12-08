@@ -155,6 +155,100 @@ describe('handleInventory', () => {
     });
   });
 
+  describe('savePredictive', () => {
+    const client = () => routedClient({ 'query AppInstallationId': { currentAppInstallation: { id: 'gid://shopify/AppInstallation/1' } }, 'mutation SetMetafields': setOk });
+    const body = { intent: 'savePredictive', enabledLocationIds: [M], lookbackWeeks: 4, restockDay: 3, safetyFactor: 1, minHistoryWeeks: 2 };
+    it('stores the settings', async () => {
+      const c = client();
+      await expect(handleInventory(c, body)).resolves.toEqual({ ok: true, message: 'Saved Predictive Inventory settings.' });
+      const written = c.calls.find((x) => x.query.includes('SetMetafields'))?.variables as { metafields: Array<{ key: string; value: string }> };
+      expect(written.metafields[0]?.key).toBe('predictive');
+      expect(JSON.parse(written.metafields[0]?.value ?? '{}')).toMatchObject({ enabledLocationIds: [M], restockDay: 3 });
+    });
+    it('refuses a bad request without calling Shopify', async () => {
+      const c = client();
+      await expect(handleInventory(c, { ...body, safetyFactor: 9 })).resolves.toEqual({ ok: false, message: expect.stringContaining('Safety factor') });
+      expect(c.calls).toHaveLength(0);
+    });
+  });
+
+  describe('saveSimulation', () => {
+    const client = () => routedClient({ 'query AppInstallationId': { currentAppInstallation: { id: 'gid://shopify/AppInstallation/1' } }, 'mutation SetMetafields': setOk });
+    const body = { intent: 'saveSimulation', enabled: true, defaultRate: 15, rates: { [P]: 90 } };
+    afterEach(() => vi.unstubAllEnvs());
+    it('refuses, without reading the request or calling Shopify, where simulation is not available', async () => {
+      const c = client();
+      await expect(handleInventory(c, body)).resolves.toEqual({ ok: false, message: 'Simulated sales are not available here.' });
+      expect(c.calls).toHaveLength(0);
+    });
+    it('stores the rates where it is available', async () => {
+      vi.stubEnv('SIMULATE_SALES', '1');
+      const c = client();
+      await expect(handleInventory(c, body)).resolves.toEqual({ ok: true, message: 'Simulated sales are on.' });
+      const written = c.calls.find((x) => x.query.includes('SetMetafields'))?.variables as { metafields: Array<{ key: string; value: string }> };
+      expect(written.metafields[0]?.key).toBe('simulation');
+      expect(JSON.parse(written.metafields[0]?.value ?? '{}')).toEqual({ enabled: true, defaultRate: 15, rates: { [P]: 90 } });
+      await expect(handleInventory(client(), { ...body, enabled: false })).resolves.toEqual({ ok: true, message: 'Simulated sales are off.' });
+    });
+    it('refuses a bad rate without calling Shopify', async () => {
+      vi.stubEnv('SIMULATE_SALES', '1');
+      const c = client();
+      await expect(handleInventory(c, { ...body, defaultRate: 500 })).resolves.toMatchObject({ ok: false });
+      expect(c.calls).toHaveLength(0);
+    });
+  });
+
+  describe('loadTracked', () => {
+    it('returns the tracked products and their stock', async () => {
+      const out = await handleInventory(routedClient(reportRoutes()), { intent: 'loadTracked' });
+      expect(out.ok && out.tracked?.products.map((p) => p.title)).toEqual(['Rum Caramel']);
+      expect(out.ok && out.tracked?.levels[V]?.[W]).toMatchObject({ available: 80 });
+    });
+    it('returns nothing when no product is flagged, without reading levels', async () => {
+      const client = routedClient(reportRoutes({ 'query FlaggedProducts': { products: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } } }));
+      const out = await handleInventory(client, { intent: 'loadTracked' });
+      expect(out.ok && out.tracked).toEqual({ products: [], levels: {} });
+      expect(client.calls.some((c) => c.query.includes('TrackedLevels'))).toBe(false);
+    });
+    it('fails with a message when the read fails', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const out = await handleInventory(routedClient(reportRoutes({ 'query FlaggedProducts': new ShopifyApiError('Throttled') })), { intent: 'loadTracked' });
+      expect(out.ok).toBe(false);
+      vi.restoreAllMocks();
+    });
+  });
+
+  describe('loadForecasts', () => {
+    afterEach(() => vi.unstubAllEnvs());
+    const predictiveOn = { 'query SourceLocations': { currentAppInstallation: { metafield: { value: JSON.stringify([W]) }, predictive: { value: JSON.stringify({ enabledLocationIds: [M] }) } } } };
+    const order = { cancelledAt: null, refunds: [], fulfillments: [{ status: 'SUCCESS', location: { id: M }, fulfillmentLineItems: { nodes: [{ quantity: 28, lineItem: { variant: { id: V } } }] } }] };
+    const sales = { 'query SalesHistory': { orders: { nodes: [order], pageInfo: { hasNextPage: false, endCursor: null } } }, 'query ShopTimeZone': { shop: { ianaTimezone: 'UTC' } } };
+    it('reads nothing when Predictive Inventory is off everywhere', async () => {
+      const client = routedClient(reportRoutes());
+      await expect(handleInventory(client, { intent: 'loadForecasts' })).resolves.toEqual({ ok: true, message: 'Predictive Inventory is off.', forecasts: {} });
+      expect(client.calls.some((c) => c.query.includes('SalesHistory') || c.query.includes('TrackedProducts'))).toBe(false);
+    });
+    it('reads sales and returns the forecast where it is on', async () => {
+      const client = routedClient(reportRoutes({ ...predictiveOn, ...sales }));
+      const out = await handleInventory(client, { intent: 'loadForecasts' });
+      expect(out).toMatchObject({ ok: true, message: 'Forecast ready.' });
+      expect(out.ok && out.forecasts?.[V]?.[M]).toMatchObject({ weeklyAvg: 7 });
+    });
+    it('answers with a note instead of failing when orders cannot be read', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const denied = { ...sales, 'query SalesHistory': new ShopifyApiError('Access denied for orders field. Required access: `read_orders` access scope.') };
+      const out = await handleInventory(routedClient(reportRoutes({ ...predictiveOn, ...denied })), { intent: 'loadForecasts' });
+      expect(out).toMatchObject({ ok: true, forecasts: {}, forecastNote: expect.stringContaining('plain minimums and maximums') });
+      vi.restoreAllMocks();
+    });
+    it('fails with a message when the products cannot be read', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const out = await handleInventory(routedClient(reportRoutes({ ...predictiveOn, ...sales, 'query FlaggedProducts': new ShopifyApiError('Throttled') })), { intent: 'loadForecasts' });
+      expect(out.ok).toBe(false);
+      vi.restoreAllMocks();
+    });
+  });
+
   describe('createTransfers', () => {
     it('recomputes from fresh data and creates one draft per route, tagged and keyed', async () => {
       const client = routedClient(reportRoutes({ 'mutation CreateDraftTransfer': created }));
@@ -166,6 +260,48 @@ describe('handleInventory', () => {
       });
       const call = client.calls.find((c) => c.query.includes('CreateDraftTransfer'));
       expect(call?.variables).toMatchObject({ key: `${KEY}:${W}:${M}`, input: { lineItems: [{ inventoryItemId: 'item-1', quantity: 26 }] } });
+    });
+    it('includes an item expected to fall below its minimum by the restock day when Predictive Inventory is on for the location', async () => {
+      const levels14 = { 'query TrackedLevels': { nodes: [levelsNode(80, 14)] } };
+      const plain = routedClient(reportRoutes({ ...levels14, 'mutation CreateDraftTransfer': created }));
+      await expect(handleInventory(plain, { intent: 'createTransfers', key: KEY })).resolves.toMatchObject({ ok: true, created: [] });
+      const order = { cancelledAt: null, refunds: [], fulfillments: [{ status: 'SUCCESS', location: { id: M }, fulfillmentLineItems: { nodes: [{ quantity: 56, lineItem: { variant: { id: V } } }] } }] };
+      const on = {
+        'query SourceLocations': { currentAppInstallation: { metafield: { value: JSON.stringify([W]) }, predictive: { value: JSON.stringify({ enabledLocationIds: [M], restockDay: 5 }) } } },
+        'query SalesHistory': { orders: { nodes: [order], pageInfo: { hasNextPage: false, endCursor: null } } },
+        'query ShopTimeZone': { shop: { ianaTimezone: 'UTC' } },
+      };
+      const client = routedClient(reportRoutes({ ...levels14, ...on, 'mutation CreateDraftTransfer': created }));
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-11-29T12:00:00Z')); // a Sunday: 5 days to Friday, so 10 are expected to sell and 14 would become 4
+      const out = await handleInventory(client, { intent: 'createTransfers', key: KEY });
+      vi.useRealTimers();
+      expect(out).toMatchObject({ ok: true, created: [{ originId: W, destinationId: M }] });
+      expect(client.calls.some((c) => c.query.includes('SalesHistory'))).toBe(true); // creating drafts asks for the forecast
+    });
+    it('says so in the answer when sales could not be read while creating, so the drafts use the plain rule', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const on = {
+        'query SourceLocations': { currentAppInstallation: { metafield: { value: JSON.stringify([W]) }, predictive: { value: JSON.stringify({ enabledLocationIds: [M] }) } } },
+        'query SalesHistory': new ShopifyApiError('Access denied for orders field. Required access: `read_orders` access scope.'),
+        'query ShopTimeZone': { shop: { ianaTimezone: 'UTC' } },
+      };
+      const out = await handleInventory(routedClient(reportRoutes({ ...on, 'mutation CreateDraftTransfer': created })), { intent: 'createTransfers', key: KEY });
+      expect(out).toMatchObject({ ok: true, message: expect.stringContaining('plain minimums and maximums') });
+      vi.restoreAllMocks();
+    });
+    it('leaves a variant off a transfer to a location that does not stock it', async () => {
+      const C = 'gid://shopify/Location/3';
+      const routes = reportRoutes({
+        'query Locations': { locations: { nodes: [W, M, C].map((id) => ({ id, name: id, isActive: true })) } },
+        'query TrackedProducts': { nodes: [productNode({ [W]: { min: 0, max: 100 }, [M]: { min: 10, max: 30 }, [C]: { min: 10, max: 30 } })] },
+        'mutation CreateDraftTransfer': created,
+      });
+      const client = routedClient(routes);
+      const out = await handleInventory(client, { intent: 'createTransfers', key: KEY });
+      expect(out).toMatchObject({ ok: true, created: [{ originId: W, destinationId: M }] });
+      expect(out.ok && out.created).toHaveLength(1); // nothing is drafted to the location that has no stock record
+      expect(client.calls.filter((c) => c.query.includes('CreateDraftTransfer'))).toHaveLength(1);
     });
     it('ships in the pack size of the saved group the variant is in', async () => {
       const wide = productNode({ [W]: { min: 0, max: 1000 }, [M]: { min: 10, max: 330 } });
@@ -212,6 +348,8 @@ describe('handleInventory', () => {
       const routes = reportRoutes({
         'query Locations': { locations: { nodes: [W, M, C].map((id) => ({ id, name: id, isActive: true })) } },
         'query TrackedProducts': { nodes: [productNode({ [W]: { min: 0, max: 100 }, [M]: { min: 10, max: 30 }, [C]: { min: 10, max: 30 } })] },
+        // The third location stocks it (at 0), which a transfer needs.
+        'query TrackedLevels': { nodes: [{ ...levelsNode(80, 4), inventoryItem: { inventoryLevels: { nodes: [...levelsNode(80, 4).inventoryItem.inventoryLevels.nodes, { location: { id: C }, quantities: [{ name: 'available', quantity: 0 }, { name: 'incoming', quantity: 0 }] }] } } }] },
         'mutation CreateDraftTransfer': flaky,
       });
       // The warehouse can cover both the market (26) and the third location (30), which needs two drafts.

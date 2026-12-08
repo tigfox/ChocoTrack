@@ -1,4 +1,5 @@
 import { ShopifyApiError } from './errors';
+import { DEFAULT_PREDICTIVE } from '../domain/predictive';
 import { fakeClient } from './fakeClient';
 import {
   TooManyDraftsError,
@@ -169,11 +170,32 @@ describe('loadTransferSettings', () => {
     await expect(loadTransferSettings(client)).resolves.toEqual({
       sourceIds: [W],
       packSizes: { defaultSize: 10, groups: [{ size: 50, variantIds: ['gid://shopify/ProductVariant/1'] }] },
+      predictive: DEFAULT_PREDICTIVE,
     });
   });
   it('ships one at a time, with no groups, when none are saved', async () => {
     const client = fakeClient({ currentAppInstallation: { metafield: null, packSizes: null } });
-    await expect(loadTransferSettings(client)).resolves.toEqual({ sourceIds: [], packSizes: { defaultSize: 1, groups: [] } });
+    await expect(loadTransferSettings(client)).resolves.toEqual({
+      sourceIds: [],
+      packSizes: { defaultSize: 1, groups: [] },
+      predictive: DEFAULT_PREDICTIVE,
+    });
+  });
+  it('reads the Predictive Inventory settings, replacing anything invalid with its default', async () => {
+    const saved = JSON.stringify({ enabledLocationIds: [W], restockDay: 3, lookbackWeeks: 99 });
+    const client = fakeClient({ currentAppInstallation: { metafield: null, packSizes: null, predictive: { value: saved } } });
+    await expect(loadTransferSettings(client)).resolves.toMatchObject({
+      predictive: { ...DEFAULT_PREDICTIVE, enabledLocationIds: [W], restockDay: 3 },
+    });
+  });
+});
+
+describe('loadTransferSettings: simulation', () => {
+  it('reads the simulated sales rates, and leaves them off when none were saved', async () => {
+    const saved = JSON.stringify({ enabled: true, defaultRate: 50, rates: { 'gid://shopify/Product/1': 90 } });
+    const withIt = await loadTransferSettings(fakeClient({ currentAppInstallation: { metafield: null, simulation: { value: saved } } }));
+    expect(withIt.simulation).toEqual({ enabled: true, defaultRate: 50, rates: { 'gid://shopify/Product/1': 90 } });
+    expect('simulation' in (await loadTransferSettings(fakeClient({ currentAppInstallation: { metafield: null, simulation: null } })))).toBe(false);
   });
 });
 
@@ -239,6 +261,59 @@ describe('loadInventoryReport', () => {
     const report = await loadInventoryReport(routedClient(routes({ 'query DraftTransfers': many })));
     expect(report.draftsError).toMatch(/more than 50 open draft transfers/);
     vi.restoreAllMocks();
+  });
+  describe('Predictive Inventory', () => {
+    const on = { currentAppInstallation: { metafield: { value: JSON.stringify([M]) }, predictive: { value: JSON.stringify({ enabledLocationIds: [W] }) } } };
+    const order = { cancelledAt: null, refunds: [], fulfillments: [{ status: 'SUCCESS', location: { id: W }, fulfillmentLineItems: { nodes: [{ quantity: 40, lineItem: { variant: { id: 'v1' } } }] } }] };
+    const sales = { 'query SalesHistory': { orders: { nodes: [order], pageInfo: { hasNextPage: false, endCursor: null } } } };
+    it('reads no sales and has no forecasts while it is off everywhere', async () => {
+      const client = routedClient(routes());
+      const report = await loadInventoryReport(client);
+      expect(report.forecasts).toEqual({});
+      expect(report.forecastNote).toBeUndefined();
+      expect(client.calls.some((c) => c.query.includes('SalesHistory'))).toBe(false);
+    });
+    const zone = { 'query ShopTimeZone': { shop: { ianaTimezone: 'UTC' } } };
+    it('reads no sales unless asked, even where it is on (opening Suggest transfers asks)', async () => {
+      const client = routedClient(routes({ 'query SourceLocations': on, ...sales, ...zone }));
+      const report = await loadInventoryReport(client);
+      expect(report.predictive.enabledLocationIds).toEqual([W]);
+      expect(report.forecasts).toEqual({});
+      expect(client.calls.some((c) => c.query.includes('SalesHistory'))).toBe(false);
+    });
+    it('forecasts the locations it is on for when asked', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-11-29T12:00:00Z')); // a Sunday: 5 days to Friday
+      const report = await loadInventoryReport(routedClient(routes({ 'query SourceLocations': on, ...sales, ...zone })), { forecasts: true });
+      vi.useRealTimers();
+      expect(report.forecasts).toEqual({ v1: { [W]: { weeklyAvg: 10, expected: 8, days: 5 } } });
+    });
+    describe('with simulated sales saved', () => {
+      const simulated = { currentAppInstallation: { ...on.currentAppInstallation, simulation: { value: JSON.stringify({ enabled: true, defaultRate: 15, rates: { p1: 90 } }) } } };
+      afterEach(() => vi.unstubAllEnvs());
+      it('ignores them where simulation is not available, and reads real sales', async () => {
+        const client = routedClient(routes({ 'query SourceLocations': simulated, ...sales, ...zone }));
+        const report = await loadInventoryReport(client, { forecasts: true });
+        expect(report.forecastNote).toBeUndefined();
+        expect(client.calls.some((c) => c.query.includes('SalesHistory'))).toBe(true);
+      });
+      it('uses them instead of orders where it is available', async () => {
+        vi.stubEnv('SIMULATE_SALES', '1');
+        const client = routedClient(routes({ 'query SourceLocations': simulated, ...zone }));
+        const report = await loadInventoryReport(client, { forecasts: true });
+        expect(report.forecastNote).toMatch(/Simulated sales/);
+        expect(client.calls.some((c) => c.query.includes('SalesHistory'))).toBe(false);
+      });
+    });
+    it('says so without failing when asked and the orders cannot be read', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const denied = { 'query SalesHistory': new ShopifyApiError('Access denied for orders field. Required access: `read_orders` access scope.') };
+      const report = await loadInventoryReport(routedClient(routes({ 'query SourceLocations': on, ...denied, ...zone })), { forecasts: true });
+      expect(report.forecasts).toEqual({});
+      expect(report.forecastNote).toMatch(/plain minimums and maximums/);
+      expect(report.products).toHaveLength(1);
+      vi.restoreAllMocks();
+    });
   });
   it('makes no product reads when nothing is flagged', async () => {
     const client = routedClient(routes({ 'query FlaggedProducts': { products: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } } }));

@@ -47,7 +47,7 @@ export const computeLowStatus = (report: Pick<InventoryReport, 'products' | 'lev
 export const lookupLowStatus = async (client: GraphqlClient): Promise<LowStatus> => {
   const { setup } = await loadTransferSettings(client);
   if (setup && !setup.completed) return { count: 0, setupNeeded: true };
-  const report = await loadInventoryReport(client);
+  const report = await loadInventoryReport(client, { forecasts: false });
   // A store with no saved state is judged once, here, and written down (see ensureSetupState).
   return computeLowStatus({ ...report, setup: await ensureSetupState(client, report) });
 };

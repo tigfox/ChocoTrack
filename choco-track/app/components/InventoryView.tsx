@@ -1,22 +1,22 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRevalidator } from "react-router";
+import type { ForecastMap } from "../domain/forecast";
+import { WEEKDAYS } from "../domain/predictive";
 import { resolveSetup, type SetupAction } from "../domain/setup";
 import { isMonitored, lowSummary, productsWithoutTargets } from "../domain/tracking";
-import type { Targets } from "../domain/targets";
-import type { Collection } from "../domain/types";
 import { notifyAlertsChanged } from "../lib/alertsChanged";
 import { browserStorage } from "../lib/browserStorage";
 import type { CreatedTransfer, InventoryResponse } from "../lib/handleInventory";
 import { planTransfers } from "../lib/planTransfers";
 import { postInventory } from "../lib/postInventory";
+import { createLatest } from "../lib/latestOnly";
+import { requestForecasts } from "../lib/requestForecasts";
 import { readPreferences, writePreferences } from "../lib/preferences";
 import { buildReportGroups, limitGroups } from "../lib/reportRows";
 import { setupFacts } from "../lib/setupFacts";
-import { addPending, mergeLevels, reconcileProducts, removeProduct, upsertProduct, withVariantTargets, withVariantUntracked } from "../lib/reportState";
-import { unsavedMessage, withDirty } from "../lib/unsavedRows";
-import type { InventoryReport, ReportVariant } from "../shopify/trackedCatalog";
+import { addPending, mergeLevels, reconcileProducts } from "../lib/reportState";
+import type { InventoryReport } from "../shopify/trackedCatalog";
 import { fieldChecked, fieldValue } from "../wc";
-import { AddProductsModal } from "./AddProductsModal";
 import { SetupGuide } from "./SetupGuide";
 import { InventoryTable } from "./InventoryTable";
 import { SuggestedTransfersModal } from "./SuggestedTransfersModal";
@@ -25,13 +25,12 @@ const ROW_PAGE = 100;
 
 interface Props {
   readonly report: InventoryReport | undefined;
-  readonly collections: readonly Collection[];
   readonly error: string | undefined;
   /** The store name, for links to Shopify admin pages. */
   readonly shopHandle?: string;
 }
 
-export function InventoryView({ report, collections, error, shopHandle }: Props) {
+export function InventoryView({ report, error, shopHandle }: Props) {
   const { revalidate, state } = useRevalidator();
   if (!report) {
     return (
@@ -43,34 +42,34 @@ export function InventoryView({ report, collections, error, shopHandle }: Props)
       </s-page>
     );
   }
-  return <LoadedInventory report={report} collections={collections} shopHandle={shopHandle} refreshing={state !== "idle"} onRefresh={() => void revalidate()} />;
+  return <LoadedInventory report={report} shopHandle={shopHandle} refreshing={state !== "idle"} onRefresh={() => void revalidate()} />;
 }
 
 interface LoadedProps {
   readonly report: InventoryReport;
-  readonly collections: readonly Collection[];
   readonly shopHandle?: string;
   readonly refreshing: boolean;
   readonly onRefresh: () => void;
 }
 
-function LoadedInventory({ report, collections, shopHandle, refreshing, onRefresh }: LoadedProps) {
+function LoadedInventory({ report, shopHandle, refreshing, onRefresh }: LoadedProps) {
   const [products, setProducts] = useState(report.products);
   const [levels, setLevels] = useState(report.levels);
   const [pending, setPending] = useState(report.pending);
-  const [flagChanges, setFlagChanges] = useState<Readonly<Record<string, boolean>>>({});
-  const [editing, setEditing] = useState(false);
-  const [dirtyIds, setDirtyIds] = useState<readonly string[]>([]);
-  const [confirmingDone, setConfirmingDone] = useState(false);
   const [search, setSearch] = useState("");
   const [lowOnly, setLowOnly] = useState(false);
-  const [showUntargeted, setShowUntargeted] = useState(false);
-  const [showUntracked, setShowUntracked] = useState(false);
   const [hiddenIds, setHiddenIds] = useState<readonly string[]>([]);
   const [limit, setLimit] = useState(ROW_PAGE);
   const [notice, setNotice] = useState<{ tone: "success" | "critical"; text: string } | undefined>();
-  const [addOpen, setAddOpen] = useState(false);
   const [transfersOpen, setTransfersOpen] = useState(false);
+  // Sales are read only when Suggest transfers is opened (an orders read is the expensive part), then kept until Refresh.
+  const [forecasts, setForecasts] = useState<ForecastMap>({});
+  const [forecastNote, setForecastNote] = useState<string | undefined>();
+  const [forecastStatus, setForecastStatus] = useState<"idle" | "loading" | "done">("idle");
+  const predictiveOn = report.predictive.enabledLocationIds.length > 0;
+  const latestForecast = useRef(createLatest());
+  // Set the moment a read starts, before any state update lands, so React's double run of the effect in development reads once.
+  const forecastRequested = useRef(false);
   const [storedSetup, setStoredSetup] = useState(report.setup);
   // The setup state the last report carried. A report that carries the same one is not news, so a slow older response
   // cannot undo what a button press just saved.
@@ -80,7 +79,7 @@ function LoadedInventory({ report, collections, shopHandle, refreshing, onRefres
 
   // A fresh read replaces the data, keeping what was flagged on or off a moment ago (Shopify's search lags).
   useEffect(() => {
-    setProducts((prev) => reconcileProducts(report.products, prev, flagChanges));
+    setProducts((prev) => reconcileProducts(report.products, prev, {}));
     setLevels((prev) => mergeLevels(prev, report.levels));
     setPending(report.pending);
     const incoming = JSON.stringify(report.setup);
@@ -92,6 +91,29 @@ function LoadedInventory({ report, collections, shopHandle, refreshing, onRefres
   }, [report]);
 
   useEffect(() => {
+    if (!transfersOpen || !predictiveOn || forecastStatus !== "idle") return;
+    if (forecastRequested.current) return;
+    forecastRequested.current = true;
+    const ticket = latestForecast.current.start();
+    setForecastStatus("loading");
+    void requestForecasts(postInventory).then((result) => {
+      if (!latestForecast.current.isCurrent(ticket)) return; // Refresh or a newer request replaced it
+      setForecasts(result.forecasts);
+      setForecastNote(result.note);
+      setForecastStatus("done");
+    });
+  }, [transfersOpen, predictiveOn, forecastStatus]);
+
+  const refresh = () => {
+    latestForecast.current.cancel();
+    forecastRequested.current = false;
+    setForecasts({});
+    setForecastNote(undefined);
+    setForecastStatus("idle");
+    onRefresh();
+  };
+
+  useEffect(() => {
     setHiddenIds(readPreferences(browserStorage()).hiddenLocationIds ?? []);
   }, []);
 
@@ -101,69 +123,24 @@ function LoadedInventory({ report, collections, shopHandle, refreshing, onRefres
   const setup = useMemo(() => resolveSetup(storedSetup, facts), [storedSetup, facts]);
   const alerts = setup.alertsEnabled;
   const visibleLocations = report.locations.filter((l) => !hiddenIds.includes(l.id));
-  const { groups, rowCount, hiddenUntargeted, hiddenUntracked } = buildReportGroups({
+  const { groups, rowCount } = buildReportGroups({
     products,
     levels,
     pending,
     locationIds: visibleLocations.map((l) => l.id),
-    filters: { search, lowOnly: lowOnly && alerts, showUntargeted, showUntracked },
+    filters: { search, lowOnly: lowOnly && alerts, showUntargeted: false, showUntracked: false },
   });
   const summary = lowSummary(variants.filter(isMonitored), levels, pending);
   const needTargets = productsWithoutTargets(products);
   const plan = useMemo(
-    () => planTransfers({ products, levels, pending, sourceIds: report.sourceIds, locations: report.locations, packSizes: report.packSizes }),
-    [products, levels, pending, report.sourceIds, report.locations, report.packSizes],
+    () => planTransfers({ products, levels, pending, sourceIds: report.sourceIds, locations: report.locations, packSizes: report.packSizes, forecasts }),
+    [products, levels, pending, report.sourceIds, report.locations, report.packSizes, forecasts],
   );
   const truncated = products.filter((p) => p.truncated);
-  const trackedIds = useMemo(() => new Set(products.map((p) => p.id)), [products]);
-
-  const setDirty = useCallback((id: string, dirty: boolean) => setDirtyIds((prev) => withDirty(prev, id, dirty)), []);
-  // Each row saves on its own. Finishing with unsaved rows asks first, so edits are not dropped by accident.
-  const toggleEditing = () => {
-    if (editing && dirtyIds.length > 0) return setConfirmingDone(true);
-    setConfirmingDone(false);
-    setEditing((e) => !e);
-  };
-  const discardAndFinish = () => {
-    setConfirmingDone(false);
-    setEditing(false);
-  };
 
   const setHidden = (ids: readonly string[]) => {
     setHiddenIds(ids);
     writePreferences(browserStorage(), { hiddenLocationIds: [...ids] });
-  };
-
-  const saveTargets = async (variant: ReportVariant, targets: Targets): Promise<InventoryResponse> => {
-    const result = await postInventory({ intent: "saveTargets", variantId: variant.id, digest: variant.digest, targets });
-    if (result.ok) {
-      setProducts((prev) => withVariantTargets(prev, variant.id, targets, result.digest ?? null));
-      setNotice({ tone: "success", text: `Saved targets for ${variant.productTitle}${variant.title === "Default Title" ? "" : ` - ${variant.title}`}.` });
-    }
-    return result;
-  };
-
-  const setUntracked = async (variant: ReportVariant, untracked: boolean): Promise<InventoryResponse> => {
-    const result = await postInventory({ intent: "setVariantUntracked", variantId: variant.id, untracked });
-    if (result.ok) setProducts((prev) => withVariantUntracked(prev, variant.id, untracked));
-    return result;
-  };
-
-  const flag = async (productId: string, tracked: boolean): Promise<InventoryResponse> => {
-    const result = await postInventory({ intent: "setFlag", productId, tracked });
-    if (!result.ok) return result;
-    setFlagChanges((prev) => ({ ...prev, [productId]: tracked }));
-    if (tracked && result.product) {
-      const product = result.product;
-      setProducts((prev) => upsertProduct(prev, product));
-      setLevels((prev) => mergeLevels(prev, result.levels ?? {}));
-      // The new variants have no targets yet: show them and open the table for editing.
-      setShowUntargeted(true);
-      setEditing(true);
-    } else {
-      setProducts((prev) => removeProduct(prev, productId));
-    }
-    return result;
   };
 
   const runSetup = async (action: SetupAction) => {
@@ -174,11 +151,6 @@ function LoadedInventory({ report, collections, shopHandle, refreshing, onRefres
     if (!result.ok) return setSetupError(result.message);
     if (result.setup) setStoredSetup(result.setup);
     notifyAlertsChanged();
-  };
-
-  const openTargets = () => {
-    setShowUntargeted(true);
-    setEditing(true);
   };
 
   const createTransfers = (route: { originId: string; destinationId: string } | undefined): Promise<InventoryResponse> =>
@@ -196,9 +168,7 @@ function LoadedInventory({ report, collections, shopHandle, refreshing, onRefres
           {`Suggest transfers (${plan.transfers.length})`}
         </s-button>
       )}
-      <s-button slot="secondary-actions" onClick={() => setAddOpen(true)}>Add products</s-button>
-      {setup.showTable && <s-button slot="secondary-actions" onClick={toggleEditing}>{editing ? "Done editing" : "Edit targets"}</s-button>}
-      <s-button slot="secondary-actions" loading={refreshing} onClick={onRefresh}>Refresh</s-button>
+      <s-button slot="secondary-actions" loading={refreshing} onClick={refresh}>Refresh</s-button>
 
       <s-stack gap="base">
         {notice && (
@@ -210,8 +180,6 @@ function LoadedInventory({ report, collections, shopHandle, refreshing, onRefres
             facts={facts}
             busy={setupBusy}
             {...(setupError ? { error: setupError } : {})}
-            onAddProducts={() => setAddOpen(true)}
-            onSetTargets={openTargets}
             onSkipTransfers={() => void runSetup("skipTransfers")}
             onTurnOn={() => void runSetup("complete")}
             onDismiss={() => void runSetup("dismissGuide")}
@@ -234,12 +202,7 @@ function LoadedInventory({ report, collections, shopHandle, refreshing, onRefres
         {alerts && needTargets.length > 0 && (
           <s-banner tone="warning" heading={`${needTargets.length} tracked product${needTargets.length === 1 ? " has" : "s have"} no targets yet`}>
             {needTargets.map((p) => p.title).join(", ")}
-            <s-button
-              slot="secondary-actions"
-              onClick={openTargets}
-            >
-              Set targets
-            </s-button>
+            <s-button slot="secondary-actions" href="/app/settings">Set targets</s-button>
           </s-banner>
         )}
         {alerts && truncated.length > 0 && (
@@ -256,16 +219,6 @@ function LoadedInventory({ report, collections, shopHandle, refreshing, onRefres
             </s-grid>
             <s-stack direction="inline" gap="large">
               {alerts && <s-checkbox label="Low only" checked={lowOnly} onChange={(e) => setLowOnly(fieldChecked(e))} />}
-              <s-checkbox
-                label={`Show variants without targets (${hiddenUntargeted})`}
-                checked={showUntargeted}
-                onChange={(e) => setShowUntargeted(fieldChecked(e))}
-              />
-              <s-checkbox
-                label={`Show untracked variants (${hiddenUntracked})`}
-                checked={showUntracked}
-                onChange={(e) => setShowUntracked(fieldChecked(e))}
-              />
             </s-stack>
             <s-stack direction="inline" gap="large" alignItems="center">
               <s-text color="subdued">Locations</s-text>
@@ -285,32 +238,20 @@ function LoadedInventory({ report, collections, shopHandle, refreshing, onRefres
         {!setup.showTable ? null : products.length === 0 ? (
           <s-section heading="Nothing is tracked yet">
             <s-stack gap="base">
-              <s-paragraph>Pick the products to watch, then set a minimum and maximum for each location.</s-paragraph>
+              <s-paragraph>Choose the products to watch in Settings, then set a minimum and maximum for each location.</s-paragraph>
               <div>
-                <s-button variant="primary" onClick={() => setAddOpen(true)}>Add products</s-button>
+                <s-button variant="primary" href="/app/settings">Choose products in Settings</s-button>
               </div>
             </s-stack>
           </s-section>
         ) : rowCount === 0 ? (
           <s-section>
-            <s-text color="subdued">No variants match. Clear the filters, or turn on &quot;Show variants without targets&quot; or &quot;Show untracked variants&quot;.</s-text>
+            <s-text color="subdued">No variants match. Clear the search or the filters. Variants without targets, and untracked ones, are managed in Settings.</s-text>
           </s-section>
         ) : (
           <s-section>
             <s-stack gap="base">
-              {editing && confirmingDone && dirtyIds.length > 0 && (
-                <s-banner tone="warning" heading="Unsaved changes">
-                  <s-stack gap="small-200">
-                    <s-text>{`${unsavedMessage(dirtyIds.length)} Press Save on each row to keep them.`}</s-text>
-                    <s-stack direction="inline" gap="small-200">
-                      <s-button variant="primary" onClick={() => setConfirmingDone(false)}>Keep editing</s-button>
-                      <s-button onClick={discardAndFinish}>Discard changes</s-button>
-                    </s-stack>
-                  </s-stack>
-                </s-banner>
-              )}
-              {editing && !confirmingDone && <s-text color="subdued">Each row saves on its own: press Save on a row before you finish.</s-text>}
-              <InventoryTable groups={limitGroups(groups, limit)} locations={visibleLocations} editing={editing} alerts={alerts} onSave={saveTargets} onDirty={setDirty} onUntracked={setUntracked} />
+              <InventoryTable groups={limitGroups(groups, limit)} locations={visibleLocations} alerts={alerts} />
               {rowCount > limit && (
                 <div>
                   <s-button onClick={() => setLimit((n) => n + ROW_PAGE)}>{`Show more (${rowCount - limit} left)`}</s-button>
@@ -321,7 +262,6 @@ function LoadedInventory({ report, collections, shopHandle, refreshing, onRefres
         )}
       </s-stack>
 
-      <AddProductsModal open={addOpen} collections={collections} trackedIds={trackedIds} onClose={() => setAddOpen(false)} onFlag={flag} />
       {alerts && (
       <SuggestedTransfersModal
         open={transfersOpen}
@@ -329,6 +269,9 @@ function LoadedInventory({ report, collections, shopHandle, refreshing, onRefres
         locations={report.locations}
         variants={variants}
         hasSources={report.sourceIds.length > 0}
+        {...(predictiveOn ? { restockDay: WEEKDAYS[report.predictive.restockDay] ?? "the restock day" } : {})}
+        forecastLoading={forecastStatus === "loading"}
+        {...(forecastNote ? { forecastNote } : {})}
         shopHandle={shopHandle}
         onClose={() => setTransfersOpen(false)}
         onCreate={createTransfers}

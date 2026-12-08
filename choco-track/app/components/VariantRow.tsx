@@ -17,8 +17,6 @@ interface Props {
   /** False while setup is unfinished: cells show no low or over marks. */
   readonly alerts: boolean;
   readonly onSave: (targets: Targets) => Promise<InventoryResponse>;
-  /** Tells the page whether this row has edits that were not saved (only while editing). */
-  readonly onDirty?: (variantId: string, dirty: boolean) => void;
   /** Switches this variant off for the report (or back on) and saves it straight away. */
   readonly onUntracked?: (untracked: boolean) => Promise<InventoryResponse>;
 }
@@ -28,7 +26,7 @@ const draftIds = (row: ReportRow, locations: readonly Location[]): readonly stri
   ...new Set([...locations.map((l) => l.id), ...Object.keys(row.variant.targets)]),
 ];
 
-export function VariantRow({ row, productTitle, showProduct, locations, editing, alerts, onSave, onDirty, onUntracked }: Props) {
+export function VariantRow({ row, productTitle, showProduct, locations, editing, alerts, onSave, onUntracked }: Props) {
   const { variant } = row;
   const ids = draftIds(row, locations);
   const [drafts, setDrafts] = useState<Drafts>(() => targetsToDrafts(variant.targets, ids));
@@ -45,12 +43,6 @@ export function VariantRow({ row, productTitle, showProduct, locations, editing,
 
   const parsed = draftsToTargets(drafts);
   const dirty = !parsed.ok || !sameTargets(parsed.targets, variant.targets);
-
-  const unsaved = editing && dirty;
-  useEffect(() => {
-    onDirty?.(variant.id, unsaved);
-    return () => onDirty?.(variant.id, false);
-  }, [variant.id, unsaved, onDirty]);
 
   const setField = (locationId: string, field: "min" | "max", value: string) =>
     setDrafts((prev) => ({ ...prev, [locationId]: { ...(prev[locationId] ?? { min: "", max: "" }), [field]: value } }));

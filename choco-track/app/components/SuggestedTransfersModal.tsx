@@ -6,6 +6,9 @@ import type { CreatedTransfer, InventoryResponse } from "../lib/handleInventory"
 import { variantLabel } from "../lib/reportRows";
 import type { ReportVariant } from "../shopify/trackedCatalog";
 import { CreatedTransferLinks } from "./CreatedTransferLinks";
+import { Tip } from "./Tip";
+import { TransferLineRow } from "./TransferLineRow";
+import { TransferNotes } from "./TransferNotes";
 
 interface Props {
   readonly open: boolean;
@@ -13,6 +16,12 @@ interface Props {
   readonly locations: readonly Location[];
   readonly variants: readonly ReportVariant[];
   readonly hasSources: boolean;
+  /** The restock day's name (for example "Friday") when Predictive Inventory is on somewhere; used in the wording of forecast lines. */
+  readonly restockDay?: string;
+  /** Sales are being read for the forecast. The plan shown is the plain one until they arrive, and creating drafts waits. */
+  readonly forecastLoading?: boolean;
+  /** Set when Predictive Inventory is on but sales could not be used in full. */
+  readonly forecastNote?: string;
   /** The store name, for links to the created drafts. */
   readonly shopHandle?: string;
   readonly onClose: () => void;
@@ -20,7 +29,7 @@ interface Props {
   readonly onCreated: (created: readonly CreatedTransfer[]) => void;
 }
 
-export function SuggestedTransfersModal({ open, plan, locations, variants, hasSources, shopHandle, onClose, onCreate, onCreated }: Props) {
+export function SuggestedTransfersModal({ open, plan, locations, variants, hasSources, restockDay, forecastLoading = false, forecastNote, shopHandle, onClose, onCreate, onCreated }: Props) {
   const ref = useModal(open, onClose);
   const [busy, setBusy] = useState<string | undefined>();
   const [createdDrafts, setCreatedDrafts] = useState<readonly CreatedTransfer[]>([]);
@@ -30,6 +39,8 @@ export function SuggestedTransfersModal({ open, plan, locations, variants, hasSo
     const v = variants.find((x) => x.id === variantId);
     return v ? variantLabel(v) : variantId;
   };
+
+  const locked = busy !== undefined || forecastLoading;
 
   const run = async (key: string, route: { originId: string; destinationId: string } | undefined) => {
     setBusy(key);
@@ -48,6 +59,8 @@ export function SuggestedTransfersModal({ open, plan, locations, variants, hasSo
     <s-modal ref={ref} heading="Suggested transfers" id="suggested-transfers-modal">
       <s-stack gap="base">
         {notice && <s-banner tone={notice.ok ? "success" : "critical"}>{notice.text}</s-banner>}
+        {forecastLoading && <s-banner tone="info">{`Reading recent sales to forecast what each location will sell by ${restockDay ?? "the restock day"}...`}</s-banner>}
+        {!forecastLoading && <TransferNotes plan={plan} locationName={locationName} labelOf={labelOf} {...(restockDay ? { restockDay } : {})} {...(forecastNote ? { forecastNote } : {})} />}
         <s-paragraph color="subdued">
           Each button creates a draft transfer in Shopify. Nothing moves until someone reviews the draft there and marks it ready. Quantities follow the pack
           sizes on the Settings page.
@@ -58,7 +71,7 @@ export function SuggestedTransfersModal({ open, plan, locations, variants, hasSo
             Choose the locations that supply stock on the Settings page to get transfer suggestions.
           </s-banner>
         )}
-        {plan.transfers.length === 0 && plan.shortfalls.length === 0 && hasSources && (
+        {!forecastLoading && plan.transfers.length === 0 && plan.shortfalls.length === 0 && !plan.heldBack && hasSources && (
           <s-text>Everything tracked is at or above its minimum, or already covered by incoming transfers.</s-text>
         )}
         {plan.transfers.map((t) => {
@@ -67,14 +80,11 @@ export function SuggestedTransfersModal({ open, plan, locations, variants, hasSo
             <s-section key={key} heading={`${locationName(t.originId)} to ${locationName(t.destinationId)}`}>
               <s-stack gap="small-200">
                 {t.lines.map((l) => (
-                  <s-text key={l.variantId}>
-                    {`${l.quantity} x ${labelOf(l.variantId)}`}
-                    {l.overMax ? ` (rounded up to a full box so ${locationName(t.destinationId)} stays at its minimum)` : ""}
-                  </s-text>
+                  <TransferLineRow key={l.variantId} line={l} label={labelOf(l.variantId)} routeKey={key} destinationName={locationName(t.destinationId)} {...(restockDay ? { restockDay } : {})} />
                 ))}
                 <div>
                   <s-button
-                    disabled={busy !== undefined}
+                    disabled={locked}
                     loading={busy === key}
                     onClick={() => void run(key, { originId: t.originId, destinationId: t.destinationId })}
                   >
@@ -85,6 +95,24 @@ export function SuggestedTransfersModal({ open, plan, locations, variants, hasSo
             </s-section>
           );
         })}
+        {plan.heldBack && plan.heldBack.length > 0 && (
+          <s-section heading="Not sent: already at the most the shelf should hold">
+            <s-stack gap="small-200">
+              {plan.heldBack.map((h) => (
+                <s-stack key={`${h.variantId}:${h.destinationId}`} direction="inline" gap="small-200" alignItems="center">
+                  <s-text>{`${labelOf(h.variantId)} at ${locationName(h.destinationId)}`}</s-text>
+                  <Tip
+                    id={`held-${h.variantId}-${h.destinationId}`}
+                    tone="warning"
+                    text={`About ${h.expectedSales} expected to sell by ${restockDay ?? "the restock day"}, but it already holds the most the shelf should (one pack above the maximum), so nothing is sent. Consider a higher maximum or smaller packs.`}
+                  >
+                    At the ceiling
+                  </Tip>
+                </s-stack>
+              ))}
+            </s-stack>
+          </s-section>
+        )}
         {plan.shortfalls.length > 0 && (
           <s-banner tone="warning" heading="Not enough stock at the source locations to fully cover">
             <s-stack gap="small-200">
@@ -100,7 +128,7 @@ export function SuggestedTransfersModal({ open, plan, locations, variants, hasSo
       <s-button
         slot="primary-action"
         variant="primary"
-        disabled={plan.transfers.length === 0 || busy !== undefined}
+        disabled={plan.transfers.length === 0 || locked}
         loading={busy === "all"}
         onClick={() => void run("all", undefined)}
       >

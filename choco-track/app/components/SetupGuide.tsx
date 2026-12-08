@@ -27,8 +27,6 @@ interface Props {
   readonly busy: SetupAction | undefined;
   /** A problem from the last button press, in plain words. */
   readonly error?: string;
-  readonly onAddProducts: () => void;
-  readonly onSetTargets: () => void;
   readonly onSkipTransfers: () => void;
   readonly onTurnOn: () => void;
   readonly onDismiss: () => void;
@@ -42,7 +40,7 @@ interface Props {
  * progress in the header, steps ticked automatically from the data, details under each step. Only the X is withheld
  * until alerts are on, because this guide is how alerts get turned on.
  */
-export function SetupGuide({ setup, facts, busy, error, onAddProducts, onSetTargets, onSkipTransfers, onTurnOn, onDismiss, initialOpen = [], initialCollapsed = false }: Props) {
+export function SetupGuide({ setup, facts, busy, error, onSkipTransfers, onTurnOn, onDismiss, initialOpen = [], initialCollapsed = false }: Props) {
   const [collapsed, setCollapsed] = useState(initialCollapsed);
   const [override, setOverride] = useState<Readonly<Partial<Record<SetupStepId, boolean>>>>(() => Object.fromEntries(initialOpen.map((id) => [id, true])));
   const seen = useRef<readonly SetupStepId[]>(doneStepIds(setup));
@@ -59,8 +57,8 @@ export function SetupGuide({ setup, facts, busy, error, onAddProducts, onSetTarg
   const hasProducts = facts.flaggedProducts > 0;
 
   const actions: Readonly<Record<SetupStepId, React.ReactNode>> = {
-    products: <s-button variant="primary" onClick={onAddProducts}>Add products</s-button>,
-    targets: <s-button variant="primary" disabled={!hasProducts} onClick={onSetTargets}>Set targets</s-button>,
+    products: <s-button variant="primary" href="/app/settings">Choose products in Settings</s-button>,
+    targets: <s-button variant="primary" disabled={!hasProducts} href="/app/settings">Set targets in Settings</s-button>,
     transfers: (
       <>
         <s-button variant="primary" href="/app/settings">Open transfer settings</s-button>

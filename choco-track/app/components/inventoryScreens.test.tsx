@@ -1,4 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
+import { DEFAULT_PREDICTIVE } from "../domain/predictive";
+import { DEFAULT_SIMULATION } from "../domain/simulation";
 import { suggestTransfers } from "../domain/suggest";
 import { buildReportGroups } from "../lib/reportRows";
 import type { ReportProduct, ReportVariant } from "../shopify/trackedCatalog";
@@ -43,7 +45,7 @@ const noop = () => Promise.resolve({ ok: true as const, message: "" });
 
 describe("InventoryTable", () => {
   it("has a column per location and product rows down the left", () => {
-    const html = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} editing={false} alerts onSave={noop} />);
+    const html = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} alerts />);
     expect(html).toContain(">Warehouse</th>");
     expect(html).toContain(">Market Store</th>");
     expect(html).toContain(">Product</th>");
@@ -51,7 +53,7 @@ describe("InventoryTable", () => {
     expect(html).toContain("SKU-mini");
   });
   it("groups variants of one product under its name and shows single-variant products directly", () => {
-    const html = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} editing={false} alerts onSave={noop} />);
+    const html = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} alerts />);
     expect(html).toContain('class="inv-group"');
     expect(html.match(/class="inv-group"/g)).toHaveLength(1); // Rum Caramel only; Haiti has one default variant
     expect(html).toContain(">Mini<");
@@ -59,7 +61,7 @@ describe("InventoryTable", () => {
     expect(html).toContain(">Haiti<");
   });
   it("shows count, target, status badges and what is on the way", () => {
-    const html = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} editing={false} alerts onSave={noop} />);
+    const html = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} alerts />);
     expect(html).toContain("min 100 / max 300");
     expect(html).toContain("min 10 / max 30");
     expect(html).toContain('tone="critical">Low<'); // mini at the market: 4 < 10
@@ -68,7 +70,7 @@ describe("InventoryTable", () => {
     expect(html).toContain("Over max"); // mini at the warehouse: 450 > 300
   });
   it("shows no alert while setup is unfinished: no low or over badges, no red or blue marks, counts and targets stay", () => {
-    const html = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} editing={false} alerts={false} onSave={noop} />);
+    const html = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} alerts={false} />);
     expect(html).not.toContain("Low");
     expect(html).not.toContain("Over max");
     expect(html).not.toContain("inv-cell inv-low");
@@ -77,24 +79,31 @@ describe("InventoryTable", () => {
     expect(html).toContain("+20 incoming");
   });
   it("shows alerts when they are on", () => {
-    const html = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} editing={false} alerts onSave={noop} />);
+    const html = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} alerts />);
     expect(html).toContain("inv-cell inv-low");
   });
   it("shows drafts that are on the way", () => {
-    const html = renderToStaticMarkup(<InventoryTable groups={groups({ mini: { [M]: 8 } })} locations={locations} editing={false} alerts onSave={noop} />);
+    const html = renderToStaticMarkup(<InventoryTable groups={groups({ mini: { [M]: 8 } })} locations={locations} alerts />);
     expect(html).toContain("+8 in draft");
     expect(html).toContain("Low, restock on the way");
   });
-  it("in edit mode shows min and max fields per location and a save button per row", () => {
-    const html = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} editing alerts onSave={noop} />);
+  it("is editable only when given a save handler: min and max fields per location and a save button per row", () => {
+    const html = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} alerts onSave={noop} />);
     expect(html).toContain('label="Market Store minimum"');
     expect(html).toContain('label="Market Store maximum"');
     expect(html).toContain("Save</s-button>");
     expect(html).toContain("4 available");
   });
+  it("is read-only without a save handler: no fields, no Save, no Untracked switch", () => {
+    const html = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} alerts />);
+    expect(html).not.toContain("<s-number-field");
+    expect(html).not.toContain("Save</s-button>");
+    expect(html).not.toContain('label="Untracked"');
+    expect(html).toContain("min 10 / max 30");
+  });
   it("only has columns for the locations it is given", () => {
     const only = buildReportGroups({ products, levels, pending: {}, locationIds: [W], filters: { search: "", lowOnly: false, showUntargeted: false } }).groups;
-    const html = renderToStaticMarkup(<InventoryTable groups={only} locations={[locations[0] as (typeof locations)[number]]} editing={false} alerts onSave={noop} />);
+    const html = renderToStaticMarkup(<InventoryTable groups={only} locations={[locations[0] as (typeof locations)[number]]} alerts />);
     expect(html).toContain(">Warehouse</th>");
     expect(html).not.toContain("Market Store");
   });
@@ -105,13 +114,13 @@ describe("InventoryTable untracked switch", () => {
   const rows = (list: ReportProduct[], showUntracked: boolean) =>
     buildReportGroups({ products: list, levels, pending: {}, locationIds: [W, M], filters: { search: "", lowOnly: false, showUntargeted: false, showUntracked } }).groups;
   it("puts an Untracked checkbox on every variant row, checked for an untracked one", () => {
-    const html = renderToStaticMarkup(<InventoryTable groups={rows([off], true)} locations={locations} editing={false} alerts onSave={noop} onUntracked={noop} />);
+    const html = renderToStaticMarkup(<InventoryTable groups={rows([off], true)} locations={locations} alerts onSave={noop} onUntracked={noop} />);
     expect(html.match(/label="Untracked"/g)).toHaveLength(2); // Mini (switched off, shown on request) and Full
     expect(html.match(/<s-checkbox[^>]*label="Untracked"[^>]*checked/g)).toHaveLength(1); // only Mini is checked
     expect(html).toContain("opacity");
   });
   it("leaves it unchecked for a tracked variant", () => {
-    const html = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} editing={false} alerts onSave={noop} onUntracked={noop} />);
+    const html = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} alerts onSave={noop} onUntracked={noop} />);
     expect(html).toContain('label="Untracked"');
     expect(html).not.toMatch(/<s-checkbox[^>]*label="Untracked"[^>]*checked/);
   });
@@ -144,12 +153,72 @@ describe("SuggestedTransfersModal", () => {
     expect(noSources).toContain("No source locations set");
     expect(noSources).not.toContain("at or above its minimum");
   });
-  it("says when a line was rounded up past the maximum to keep the minimum", () => {
+  it("marks a line that was rounded up past the maximum to keep the minimum, with the reason in a tooltip", () => {
     const rounded = { transfers: [{ originId: W, destinationId: M, lines: [{ variantId: "mini", quantity: 100, overMax: true as const }] }], shortfalls: [] };
     const html = render({ plan: rounded });
     expect(html).toContain("100 x Rum Caramel - Mini");
-    expect(html).toContain("rounded up to a full box so Market Store stays at its minimum");
-    expect(render()).not.toContain("rounded up");
+    expect(html).toMatch(/<s-badge tone="info">Rounded up<\/s-badge>/);
+    expect(html).toMatch(/<s-tooltip id="tip-[^"]+">Rounded up to a full box so Market Store stays at its minimum\.<\/s-tooltip>/);
+    expect(render()).not.toContain("Rounded up");
+  });
+  const fridayPlan = (line: object) => ({ transfers: [{ originId: W, destinationId: M, lines: [{ variantId: "mini", quantity: 24, ...line }] }], shortfalls: [] });
+  it("badges an item included only because it is expected to fall below its minimum, with the detail on hover", () => {
+    const html = render({ plan: fridayPlan({ projected: true, expectedSales: 9 }), restockDay: "Friday" });
+    expect(html).toMatch(/<s-text interestFor="(tip-[^"]+)"><s-badge tone="info">Low by Friday<\/s-badge><\/s-text><s-tooltip id="\1">Expected to be below the minimum by Friday: about 9 sold by then\.<\/s-tooltip>/);
+    expect(html).not.toContain("(expected to be below");
+    expect(render()).not.toContain("Low by");
+  });
+  it("counts the items the forecast added in one badge across the top", () => {
+    const one = render({ plan: fridayPlan({ projected: true }), restockDay: "Friday" });
+    expect(one).toContain("1 added by the Friday forecast");
+    expect(one).toContain("1 item is included because it is expected to fall below the minimum by Friday.");
+    const two = { transfers: [{ originId: W, destinationId: M, lines: [{ variantId: "mini", quantity: 24, projected: true as const }, { variantId: "full", quantity: 12, projected: true as const }] }], shortfalls: [] };
+    expect(render({ plan: two, restockDay: "Friday" })).toContain("2 items are included because they are expected to fall below the minimum by Friday.");
+    expect(render({ restockDay: "Friday" })).not.toContain("added by the");
+  });
+  it("badges a line that still leaves the item below its minimum on the restock day", () => {
+    const html = render({ plan: fridayPlan({ shortByDeadline: true }), restockDay: "Thursday" });
+    expect(html).toContain('<s-badge tone="warning">Short on Thursday</s-badge>');
+    expect(html).toContain("Even with this transfer it is expected to be below the minimum on Thursday.");
+  });
+  it("badges the forecast note: simulated sales, or a limited forecast", () => {
+    const sim = render({ forecastNote: "Simulated sales are on (dev app only): these quantities come from the rates." });
+    expect(sim).toContain('<s-badge tone="warning">Simulated sales</s-badge>');
+    expect(sim).toContain("Simulated sales are on (dev app only): these quantities come from the rates.</s-tooltip>");
+    const limited = render({ forecastNote: "Predictive Inventory is on, but sales history could not be read." });
+    expect(limited).toContain('<s-badge tone="warning">Forecast limited</s-badge>');
+    expect(render()).not.toContain("Simulated sales");
+    expect(render()).not.toContain("Forecast limited");
+  });
+  it("says which variants were left off because the destination does not stock them", () => {
+    const plan = { transfers: [], shortfalls: [], notStocked: [{ variantId: "mini", destinationId: M }, { variantId: "full", destinationId: M }] };
+    const html = render({ plan });
+    expect(html).toContain('<s-badge tone="warning">2 not stocked at Market Store</s-badge>');
+    expect(html).toContain("no stock record for them at Market Store: Rum Caramel - Mini, Rum Caramel - Full. Stock them there in Shopify first.");
+    expect(render()).not.toContain("not stocked at");
+  });
+  it("shortens a long list of unstocked variants", () => {
+    const many = Array.from({ length: 11 }, (_, i) => ({ variantId: `v${i}`, destinationId: M }));
+    expect(render({ plan: { transfers: [], shortfalls: [], notStocked: many } })).toContain("and 3 more");
+  });
+  it("lists items held back at the ceiling, with the way forward in a tooltip", () => {
+    const held = { transfers: [], shortfalls: [], heldBack: [{ variantId: "mini", destinationId: M, expectedSales: 40 }] };
+    const html = render({ plan: held, restockDay: "Friday" });
+    expect(html).toContain("Not sent: already at the most the shelf should hold");
+    expect(html).toContain("Rum Caramel - Mini at Market Store");
+    expect(html).toContain('<s-badge tone="warning">At the ceiling</s-badge>');
+    expect(html).toContain("Consider a higher maximum or smaller packs.");
+    expect(html).not.toContain("at or above its minimum");
+    expect(render({ restockDay: "Friday" })).not.toContain("the most the shelf should hold");
+  });
+  it("shows the forecast is being read, and holds back creating drafts until it arrives", () => {
+    const loading = render({ forecastLoading: true, restockDay: "Friday" });
+    expect(loading).toContain("Reading recent sales to forecast what each location will sell by Friday");
+    expect(loading).not.toContain("at or above its minimum");
+    expect(loading).toMatch(/<s-button[^>]*disabled[^>]*>Create draft in Shopify/);
+    expect(loading).toMatch(/<s-button[^>]*disabled[^>]*>Create all/);
+    expect(render({ restockDay: "Friday" })).not.toContain("Reading recent sales");
+    expect(render({ restockDay: "Friday" })).not.toMatch(/<s-button[^>]*disabled[^>]*>Create draft in Shopify/);
   });
   it("tells people quantities follow the pack sizes from Settings", () => {
     expect(render()).toContain("Quantities follow the pack sizes on the Settings page");
@@ -251,7 +320,7 @@ vi.mock("../hooks/useSettingsAction", () => ({ useSettingsAction: () => ({ busy:
 describe("KitSettingsView", () => {
   const kit = (id: string, title: string, kitSize: number) => ({ id, title, sku: `S${kitSize}`, kitSize, inventoryItemId: `i${id}`, productId: "p", price: "1.00" }) as never;
   const workspace = { locations, collections: [], kits: [kit("a", "Sampler 6", 6), kit("b", "Sampler 8", 8)], stock: {} };
-  const html = renderToStaticMarkup(<KitSettingsView workspace={workspace} sourceIds={[]} packSizes={{ defaultSize: 1, groups: [] }} labels={{}} />);
+  const html = renderToStaticMarkup(<KitSettingsView workspace={workspace} sourceIds={[]} packSizes={{ defaultSize: 1, groups: [] }} predictive={DEFAULT_PREDICTIVE} labels={{}} />);
   it("folds every kit behind one closed Sampler Kits section", () => {
     expect(html).toContain(">Sampler Kits</summary>");
     expect(html.match(/>Sampler Kits<\/summary>/g)).toHaveLength(1);
@@ -268,8 +337,24 @@ describe("KitSettingsView", () => {
     expect(button).toBeGreaterThan(html.indexOf(">Sampler Kits</summary>"));
     expect(button).toBeLessThan(html.indexOf("Transfer sources"));
   });
+  it("puts transfer sources, pack sizes, Predictive Inventory and the reset card together under one Inventory heading", () => {
+    const at = (text: string) => html.indexOf(text);
+    expect(at("<s-heading>Inventory</s-heading>")).toBeGreaterThan(at(">Sampler Kits</summary>"));
+    const order = ["<s-heading>Inventory</s-heading>", ">Tracked products</summary>", ">Transfer sources</summary>", ">Pack Size</summary>", ">Predictive Inventory</summary>", ">Setup guide and reset</summary>"].map(at);
+    expect(order.every((n) => n > -1)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+  it("offers Simulate sales only when the server allows it", () => {
+    expect(html).not.toContain("Simulate sales");
+    const dev = renderToStaticMarkup(
+      <KitSettingsView workspace={workspace} sourceIds={[]} packSizes={{ defaultSize: 1, groups: [] }} predictive={DEFAULT_PREDICTIVE} labels={{}} simulation={DEFAULT_SIMULATION} />,
+    );
+    expect(dev).toContain(">Simulate sales (dev app only)</summary>");
+    expect(dev.indexOf(">Predictive Inventory</summary>")).toBeLessThan(dev.indexOf("Simulate sales (dev app only)"));
+    expect(dev.indexOf("Simulate sales (dev app only)")).toBeLessThan(dev.indexOf(">Setup guide and reset</summary>"));
+  });
   it("opens the section with a warning when there are no kits, so the button is in reach", () => {
-    const empty = renderToStaticMarkup(<KitSettingsView workspace={{ ...workspace, kits: [] }} sourceIds={[]} packSizes={{ defaultSize: 1, groups: [] }} labels={{}} />);
+    const empty = renderToStaticMarkup(<KitSettingsView workspace={{ ...workspace, kits: [] }} sourceIds={[]} packSizes={{ defaultSize: 1, groups: [] }} predictive={DEFAULT_PREDICTIVE} labels={{}} />);
     expect(empty).toMatch(/<details[^>]* open/);
     expect(empty).toContain("No kits yet");
     expect(empty).toContain(">Create a new kit</s-button>");

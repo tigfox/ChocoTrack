@@ -90,9 +90,22 @@ describe('suggestTransfers', () => {
     expect(r.transfers).toEqual([]);
   });
 
-  it('treats a destination that does not stock the item as 0 available', () => {
+  it('leaves an item off a transfer to a destination that does not stock it, and says so', () => {
     const r = suggestTransfers(input({ levels: { v: { [WH]: lvl(420) } } }));
+    expect(r).toEqual({ transfers: [], shortfalls: [], notStocked: [{ variantId: 'v', destinationId: MK }] });
+  });
+
+  it('still restocks an item the destination stocks at zero', () => {
+    const r = suggestTransfers(input({ levels: { v: { [WH]: lvl(420), [MK]: lvl(0) } } }));
     expect(r.transfers).toEqual([{ originId: WH, destinationId: MK, lines: [{ variantId: 'v', quantity: 60 }] }]);
+    expect(r).not.toHaveProperty('notStocked');
+  });
+
+  it('plans the destinations that do stock the item when another does not', () => {
+    const both = variant('v', { [WH]: { min: 300, max: 500 }, [MK]: { min: 20, max: 60 }, [CF]: { min: 20, max: 60 } });
+    const r = suggestTransfers(input({ variants: [both], levels: { v: { [WH]: lvl(420), [MK]: lvl(12) } }, locationIds: [WH, FA, MK, CF] }));
+    expect(r.transfers).toEqual([{ originId: WH, destinationId: MK, lines: [{ variantId: 'v', quantity: 48 }] }]);
+    expect(r.notStocked).toEqual([{ variantId: 'v', destinationId: CF }]);
   });
 
   it('skips destinations without a target and variants without any targets', () => {
@@ -255,3 +268,110 @@ describe('suggestTransfers in multiples', () => {
     expect(() => suggestTransfers(frozen)).not.toThrow();
   });
 });
+
+describe('suggestTransfers with a forecast (expected sales by the restock day)', () => {
+  // min 10, max 30, packs of 12. Today is three days before the restock day.
+  const v = variant('v', { [WH]: { min: 0, max: 1000 }, [MK]: { min: 10, max: 30 } });
+  const expecting = (expected: number | undefined) => (variantId: string, locationId: string) => (variantId === 'v' && locationId === MK ? expected : undefined);
+  const run = (have: number, expected: number | undefined, over: Partial<SuggestInput> = {}) =>
+    suggestTransfers(input({ variants: [v], levels: { v: { [WH]: lvl(900), [MK]: lvl(have) } }, multipleOf: () => 12, expectedSales: expecting(expected), ...over }));
+  const lines = (r: ReturnType<typeof run>) => r.transfers[0]?.lines;
+
+  it('includes an item above its minimum that is expected to fall below it by the restock day', () => {
+    // 14 on hand, 9 to sell: 5 on Friday, below 10. ideal 30+9=39, ceiling 30+12=42, so 24 (two packs) -> 38 now, 29 on Friday.
+    expect(lines(run(14, 9))).toEqual([{ variantId: 'v', quantity: 24, projected: true, expectedSales: 9 }]);
+  });
+
+  it('leaves out an item that stays at or above its minimum through the restock day', () => {
+    expect(run(20, 5)).toEqual({ transfers: [], shortfalls: [] }); // 15 on Friday
+    expect(run(20, 10)).toEqual({ transfers: [], shortfalls: [] }); // exactly 10 on Friday is enough
+    expect(run(20, 0)).toEqual({ transfers: [], shortfalls: [] });
+  });
+
+  it('still includes an item that is below its minimum now, aiming for the maximum on the restock day', () => {
+    // 4 on hand, 9 to sell: 24 puts 28 on the shelf and 19 on Friday. Not marked projected: it is low now.
+    expect(lines(run(4, 9))).toEqual([{ variantId: 'v', quantity: 24, expectedSales: 9 }]);
+  });
+
+  it('never goes more than one pack above the maximum when it arrives', () => {
+    const one = run(14, 9, { multipleOf: () => 1 }); // ceiling 31
+    expect(lines(one)).toEqual([{ variantId: 'v', quantity: 17, projected: true, expectedSales: 9 }]); // 14 + 17 = 31
+    expect(14 + (lines(one)?.[0]?.quantity ?? 0)).toBeLessThanOrEqual(30 + 1);
+  });
+
+  it('adds one pack when rounding down would leave it below the minimum on the restock day, if the ceiling allows', () => {
+    const small = variant('v', { [WH]: { min: 0, max: 1000 }, [MK]: { min: 12, max: 15 } });
+    // have 5, 8 to sell, ideal 23, ceiling 25, floor to 10 -> 7 on Friday < 12, so add a pack: 20 -> 25 now, 17 on Friday.
+    const r = suggestTransfers(input({ variants: [small], levels: { v: { [WH]: lvl(900), [MK]: lvl(5) } }, multipleOf: () => 10, expectedSales: expecting(8) }));
+    expect(lines(r)).toEqual([{ variantId: 'v', quantity: 20, overMax: true, expectedSales: 8 }]);
+  });
+
+  it('says so when the ceiling stops it reaching the minimum on the restock day', () => {
+    // have 0, 30 to sell: ceiling 42 allows 36, which leaves 6 on Friday, below 10; one more pack would pass the ceiling.
+    expect(lines(run(0, 30))).toEqual([{ variantId: 'v', quantity: 36, expectedSales: 30, shortByDeadline: true }]);
+  });
+
+  it('sends nothing when the item is already at the ceiling, however fast it sells, and says so', () => {
+    expect(run(45, 40)).toEqual({ transfers: [], shortfalls: [], heldBack: [{ variantId: 'v', destinationId: MK, expectedSales: 40 }] });
+  });
+
+  it('does not report an item as held back when it was simply left out', () => {
+    expect(run(45, 5)).toEqual({ transfers: [], shortfalls: [] }); // 40 on the restock day: fine
+    expect(run(20, 5)).not.toHaveProperty('heldBack');
+  });
+
+  it('counts incoming stock and drafts as already on the way', () => {
+    // 8 + 12 incoming = 20, 9 to sell: 11 on Friday, enough.
+    expect(run(8, 9, { levels: { v: { [WH]: lvl(900), [MK]: lvl(8, 12) } } }).transfers).toEqual([]);
+    // 14 + a draft of 4 = 18, 9 to sell: 9 on Friday, short. ideal 39: floor(21/12)*12 = 12 -> 21 on Friday.
+    expect(lines(run(14, 9, { pending: { v: { [MK]: 4 } } }))).toEqual([{ variantId: 'v', quantity: 12, projected: true, expectedSales: 9 }]);
+  });
+
+  it('keeps the source at its own minimum and measures the shortfall on the restock day', () => {
+    const thin = variant('v', { [WH]: { min: 900, max: 1000 }, [MK]: { min: 10, max: 30 } });
+    const base = { variants: [thin], multipleOf: () => 1, expectedSales: expecting(9) };
+    // WH has 5 above its minimum: it gives 5 to a store with 14, leaving 19 now and 10 on Friday: enough, so no shortfall flag on the line.
+    const enough = suggestTransfers(input({ ...base, levels: { v: { [WH]: lvl(905), [MK]: lvl(14) } } }));
+    expect(lines(enough)).toEqual([{ variantId: 'v', quantity: 5, projected: true, expectedSales: 9 }]);
+    expect(enough.shortfalls).toEqual([{ variantId: 'v', destinationId: MK, quantity: 12, stillLow: false }]);
+    // WH has 2 above: 16 now, 7 on Friday: still short.
+    const short = suggestTransfers(input({ ...base, levels: { v: { [WH]: lvl(902), [MK]: lvl(14) } } }));
+    expect(lines(short)).toEqual([{ variantId: 'v', quantity: 2, projected: true, expectedSales: 9, shortByDeadline: true }]);
+    expect(short.shortfalls[0]).toMatchObject({ stillLow: true });
+  });
+
+  it('behaves exactly as before at a location with no forecast', () => {
+    expect(run(14, undefined)).toEqual(suggestTransfers(input({ variants: [v], levels: { v: { [WH]: lvl(900), [MK]: lvl(14) } }, multipleOf: () => 12 })));
+    expect(run(4, undefined).transfers[0]?.lines).toEqual([{ variantId: 'v', quantity: 24 }]); // floor(26/12)*12, within the maximum
+  });
+});
+
+describe('suggestTransfers: shared source stock goes to what is out now first', () => {
+  // Cafe (CF) comes first in the location order but is only expected to run short; Market (MK) is below its minimum now.
+  const v = variant('v', { [FA]: { min: 0, max: 1000 }, [CF]: { min: 40, max: 80 }, [MK]: { min: 20, max: 40 } });
+  const run = (factoryStock: number) =>
+    suggestTransfers({
+      variants: [v],
+      levels: { v: { [FA]: lvl(factoryStock), [CF]: lvl(67), [MK]: lvl(0) } },
+      pending: {},
+      sourceIds: [FA],
+      locationIds: [FA, CF, MK], // Cafe first
+      expectedSales: (id, loc) => (id === 'v' && loc === CF ? 52 : undefined),
+    });
+
+  it('gives a location that is below its minimum now the stock before one that is only expected to be', () => {
+    const r = run(17);
+    expect(r.transfers).toEqual([{ originId: FA, destinationId: MK, lines: [{ variantId: 'v', quantity: 17 }] }]);
+    expect(r.shortfalls).toEqual([
+      { variantId: 'v', destinationId: MK, quantity: 23, stillLow: true },
+      { variantId: 'v', destinationId: CF, quantity: 14, stillLow: true },
+    ]);
+  });
+
+  it('serves both when the source has enough, with the same quantities as before', () => {
+    const r = run(100);
+    expect(r.transfers.map((t) => [t.destinationId, t.lines[0]?.quantity])).toEqual([[CF, 14], [MK, 40]]);
+    expect(r.shortfalls).toEqual([]);
+  });
+});
+

@@ -9,6 +9,8 @@ export interface TrackedVariant {
   readonly title: string;
   readonly sku: string;
   readonly imageUrl?: string;
+  /** When the variant was created in Shopify (ISO 8601); a forecast averages over at most the weeks it has existed. */
+  readonly createdAt?: string;
   readonly targets: Targets;
   /** Switched off by staff: not shown, not alerted on and not suggested for transfers. Its targets are kept. */
   readonly untracked?: boolean;

@@ -10,7 +10,7 @@ const noop = () => undefined;
 
 const render = (facts: SetupFacts, stored: SetupState | undefined, extra: Partial<Parameters<typeof SetupGuide>[0]> = {}) =>
   renderToStaticMarkup(
-    <SetupGuide setup={resolveSetup(stored, facts)} facts={facts} busy={undefined} onAddProducts={noop} onSetTargets={noop} onSkipTransfers={noop} onTurnOn={noop} onDismiss={noop} {...extra} />,
+    <SetupGuide setup={resolveSetup(stored, facts)} facts={facts} busy={undefined} onSkipTransfers={noop} onTurnOn={noop} onDismiss={noop} {...extra} />,
   );
 
 describe("SetupGuide structure (Shopify setup guide pattern)", () => {
@@ -57,14 +57,14 @@ describe("SetupGuide dismissal", () => {
 describe("SetupGuide steps", () => {
   it("opens the first unfinished step, with a primary action", () => {
     const html = render(NEW, state());
-    expect(html).toContain(">Add products</s-button>");
+    expect(html).toContain(">Choose products in Settings</s-button>");
     expect(html).not.toContain("Set targets");
     expect(html).not.toContain("Turn on alerts</s-button>");
   });
   it("moves on to the targets step once products are flagged", () => {
     const html = render(flagged, state());
-    expect(html).toContain(">Set targets</s-button>");
-    expect(html).not.toContain(">Add products</s-button>");
+    expect(html).toContain(">Set targets in Settings</s-button>");
+    expect(html).not.toContain(">Choose products in Settings</s-button>");
   });
   it("offers Skip next to the transfer settings link, and nothing after it is done", () => {
     const html = render(ready, state());
@@ -92,5 +92,13 @@ describe("SetupGuide steps", () => {
     const html = render(ready, state(), { initialCollapsed: true });
     expect(html).toContain("2 of 4 steps completed");
     expect(html).not.toContain("<s-checkbox");
+  });
+});
+
+describe("SetupGuide product and target steps", () => {
+  it("send people to Settings, where products and targets are managed", () => {
+    const html = render(flagged, state(), { initialOpen: ["products", "targets"] });
+    expect(html).toMatch(/href="\/app\/settings"[^>]*>Choose products in Settings/);
+    expect(html).toMatch(/href="\/app\/settings"[^>]*>Set targets in Settings/);
   });
 });

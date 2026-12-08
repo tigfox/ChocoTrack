@@ -1,9 +1,12 @@
 import { DEFAULT_PACK_SIZES } from '../domain/packSizes';
+import { DEFAULT_PREDICTIVE } from '../domain/predictive';
 import { DEFAULT_SETUP } from '../domain/setup';
+import { DEFAULT_SIMULATION } from '../domain/simulation';
+import { simulationAvailable } from '../lib/simulationAvailable';
 import { chunk } from './batch';
 import type { GraphqlClient } from './client';
 import { assertNoUserErrors, type UserError } from './errors';
-import { savePackSizes, saveSetup, saveSourceIds } from './inventoryWrites';
+import { savePackSizes, savePredictive, saveSetup, saveSimulation, saveSourceIds } from './inventoryWrites';
 import { loadProducts, TARGETS_METAFIELD, TRACKED_METAFIELD, UNTRACKED_METAFIELD } from './trackedCatalog';
 
 const PAGE = 250;
@@ -68,7 +71,7 @@ export interface ResetResult {
 
 /**
  * Puts the store back to a first-time state, keeping products, inventory, kits and collections: no flagged products, no
- * targets, no Untracked switches, no transfer sources, default pack sizes, and the setup guide not complete.
+ * targets, no Untracked switches, no transfer sources, default pack sizes, Predictive Inventory off with default tunables, and the setup guide not complete.
  * The guide is set back first, so a failure part-way leaves alerts off, never half-reset alerts on.
  */
 export const resetAllSettings = async (client: GraphqlClient): Promise<ResetResult> => {
@@ -85,6 +88,8 @@ export const resetAllSettings = async (client: GraphqlClient): Promise<ResetResu
   await deleteAll(client, [...ids.map((id) => ({ ownerId: id, ...TRACKED_METAFIELD })), ...variantIdentifiers]);
   await saveSourceIds(client, []);
   await savePackSizes(client, DEFAULT_PACK_SIZES);
+  await savePredictive(client, DEFAULT_PREDICTIVE);
+  if (simulationAvailable()) await saveSimulation(client, DEFAULT_SIMULATION);
   return {
     products: ids.length,
     variants: new Set(variantIdentifiers.map((i) => i.ownerId)).size,

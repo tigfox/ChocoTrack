@@ -43,3 +43,24 @@ describe('planTransfers', () => {
     expect(planTransfers({ products: [product], levels, pending: {}, sourceIds: [W], locations: [{ id: W }, { id: M }] }).transfers[0]?.lines[0]?.quantity).toBe(26);
   });
 });
+
+describe('planTransfers with forecasts', () => {
+  const levels = { mini: { [W]: { available: 80, incoming: 0 }, [M]: { available: 4, incoming: 0 } } };
+  const base = { products: [product], levels, pending: {}, sourceIds: [W], locations: [{ id: W }, { id: M }] };
+  it('aims for the maximum on the restock day, within one pack above the maximum on arrival', () => {
+    const forecasts = { mini: { [M]: { weeklyAvg: 21, expected: 9, days: 3 } } };
+    // have 4, 9 to sell: ideal 39, ceiling 31 (pack 1) -> 27 now, 22 on the restock day
+    expect(planTransfers({ ...base, forecasts }).transfers).toEqual([
+      { originId: W, destinationId: M, lines: [{ variantId: 'mini', quantity: 27, expectedSales: 9 }] },
+    ]);
+  });
+  it('includes an item that is above its minimum now but expected to be below it by the restock day', () => {
+    const forecasts = { mini: { [M]: { weeklyAvg: 21, expected: 9, days: 3 } } };
+    const stocked = { mini: { [W]: { available: 80, incoming: 0 }, [M]: { available: 14, incoming: 0 } } };
+    expect(planTransfers({ ...base, levels: stocked }).transfers).toEqual([]);
+    expect(planTransfers({ ...base, levels: stocked, forecasts }).transfers[0]?.lines).toEqual([{ variantId: 'mini', quantity: 17, projected: true, expectedSales: 9 }]);
+  });
+  it('is the same as before when there are no forecasts', () => {
+    expect(planTransfers({ ...base, forecasts: {} })).toEqual(planTransfers(base));
+  });
+});

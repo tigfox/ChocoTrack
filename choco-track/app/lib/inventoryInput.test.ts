@@ -1,4 +1,4 @@
-import { parseFlagInput, parsePackSizesInput, parseResetInput, parseSetupInput, parseSourcesInput, parseUntrackedInput, parseTargetsInput, parseTransferInput } from './inventoryInput';
+import { parseSimulationInput, parsePredictiveInput, parseFlagInput, parsePackSizesInput, parseResetInput, parseSetupInput, parseSourcesInput, parseUntrackedInput, parseTargetsInput, parseTransferInput } from './inventoryInput';
 
 const P = 'gid://shopify/Product/1';
 const V = 'gid://shopify/ProductVariant/2';
@@ -129,4 +129,47 @@ describe('parseResetInput', () => {
     'rejects %s',
     (_n, raw) => expect(parseResetInput(raw)).toEqual({ ok: false, error: 'Invalid request.' }),
   );
+});
+
+describe('parsePredictiveInput', () => {
+  const body = { enabledLocationIds: [L1, L2], lookbackWeeks: 4, restockDay: 5, safetyFactor: 1.2, minHistoryWeeks: 2 };
+  it('accepts valid settings', () => {
+    expect(parsePredictiveInput(body)).toEqual({ ok: true, value: { predictive: body } });
+    expect(parsePredictiveInput({ ...body, enabledLocationIds: [] })).toMatchObject({ ok: true });
+  });
+  it('explains an out of range number', () => {
+    expect(parsePredictiveInput({ ...body, restockDay: 9 })).toEqual({ ok: false, error: expect.stringContaining('day of the week') });
+    expect(parsePredictiveInput({ ...body, lookbackWeeks: 12 })).toEqual({ ok: false, error: expect.stringContaining('Lookback') });
+    expect(parsePredictiveInput({ ...body, minHistoryWeeks: 5 })).toEqual({ ok: false, error: expect.stringContaining('Minimum history') });
+  });
+  it.each([
+    ['not an object', 'x'],
+    ['locations not a list', { ...body, enabledLocationIds: 'all' }],
+    ['a bad location id', { ...body, enabledLocationIds: [V] }],
+    ['a repeated location', { ...body, enabledLocationIds: [L1, L1] }],
+    ['too many locations', { ...body, enabledLocationIds: Array.from({ length: 51 }, (_, i) => `gid://shopify/Location/${i + 1}`) }],
+    ['a number sent as text', { ...body, restockDay: '5' }],
+    ['a missing number', { ...body, safetyFactor: undefined }],
+  ])('rejects %s', (_n, raw) => expect(parsePredictiveInput(raw)).toMatchObject({ ok: false }));
+});
+
+describe('parseSimulationInput', () => {
+  const P1 = 'gid://shopify/Product/1';
+  const body = { enabled: true, defaultRate: 15, rates: { [P1]: 90 } };
+  it('accepts valid rates', () => {
+    expect(parseSimulationInput(body)).toEqual({ ok: true, value: { simulation: body } });
+    expect(parseSimulationInput({ ...body, enabled: false, rates: {} })).toMatchObject({ ok: true });
+  });
+  it('explains a rate that is out of range', () => {
+    expect(parseSimulationInput({ ...body, defaultRate: 150 })).toEqual({ ok: false, error: expect.stringContaining('default rate') });
+    expect(parseSimulationInput({ ...body, rates: { [P1]: -5 } })).toEqual({ ok: false, error: expect.stringContaining('Each rate') });
+  });
+  it.each([
+    ['not an object', 'x'],
+    ['enabled not a boolean', { ...body, enabled: 'yes' }],
+    ['rates not an object', { ...body, rates: [1] }],
+    ['a rate that is not a number', { ...body, rates: { [P1]: '90' } }],
+    ['a key that is not a product', { ...body, rates: { nope: 20 } }],
+    ['no default rate', { ...body, defaultRate: undefined }],
+  ])('rejects %s', (_n, raw) => expect(parseSimulationInput(raw)).toMatchObject({ ok: false }));
 });
