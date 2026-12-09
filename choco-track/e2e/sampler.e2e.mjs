@@ -459,7 +459,8 @@ describe('Settings: Tracked products', () => {
   it('lists products from every category by title, and Show more reaches the rest', async () => {
     await open('settings');
     await openCard();
-    await app().locator('s-button', { hasText: 'Add products' }).first().evaluate((el) => el.click());
+    // The card reads its products when opened and shows its button after that; Pack Size has an Add products button of its own, so name the card.
+    await app().locator('details', { has: app().locator('summary', { hasText: 'Tracked products' }) }).locator('s-button', { hasText: 'Add products' }).evaluate((el) => el.click(), null, { timeout: 30_000 });
     await app().waitForFunction(() => /100% Cacao/.test(document.querySelector('#add-products-modal')?.textContent ?? ''), null, { timeout: 30_000 });
     const first = await trackButtons();
     assert.equal(first, 50, 'starts at 50 results');
