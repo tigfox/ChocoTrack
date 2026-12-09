@@ -100,6 +100,7 @@ export function VariantRow({ row, productTitle, showProduct, locations, editing,
           {problem && !problem.locationId && <s-text tone="critical">{problem.message}</s-text>}
         </s-stack>
       </th>
+      <td className="inv-total">{row.total}</td>
       {locations.map((l) => {
         const cell = row.cells[l.id];
         if (!editing || !cell) return cell ? <ReportCell key={l.id} cell={cell} alerts={alerts} /> : <td key={l.id} />;

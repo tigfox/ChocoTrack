@@ -16,6 +16,8 @@ export interface ReportRow {
   readonly label: string;
   /** locationId -> cell, for the visible locations only. */
   readonly cells: Readonly<Record<string, CellView>>;
+  /** Units available across every location the variant is stocked at, hidden columns included. */
+  readonly total: number;
 }
 
 export interface ReportGroup {
@@ -55,12 +57,15 @@ export const buildReportGroups = (input: {
   readonly filters: RowFilters;
 }): ReportRows => {
   const { products, levels, pending, locationIds, filters } = input;
+  const totalAvailable = (variantId: string): number =>
+    Object.values(levels[variantId] ?? {}).reduce((sum, level) => sum + level.available, 0);
   const toRow = (variant: ReportVariant): ReportRow => ({
     variant,
     label: variant.title === DEFAULT_TITLE ? '' : variant.title,
     cells: Object.fromEntries(
       locationIds.map((id) => [id, cellView(variant.targets[id], levels[variant.id]?.[id], pending[variant.id]?.[id] ?? 0)]),
     ),
+    total: totalAvailable(variant.id),
   });
   const keep = (row: ReportRow): boolean => {
     if (!matchesSearch(row.variant, filters.search)) return false;

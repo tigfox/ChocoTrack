@@ -109,6 +109,35 @@ describe("InventoryTable", () => {
   });
 });
 
+describe("InventoryTable total column", () => {
+  it("puts a pinned Total column right after Product, counting every location", () => {
+    const html = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} alerts />);
+    expect(html.indexOf(">Total</th>")).toBeGreaterThan(html.indexOf(">Product</th>"));
+    expect(html.indexOf(">Total</th>")).toBeLessThan(html.indexOf(">Warehouse</th>"));
+    expect(html).toContain('<td class="inv-total">454</td>'); // mini: 450 + 4
+    expect(html).toContain('<td class="inv-total">3</td>');
+  });
+  it("makes the scrolling box a labelled, keyboard-focusable region", () => {
+    const html = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} alerts />);
+    expect(html).toContain('role="region"');
+    expect(html).toContain('aria-label="Inventory by location"');
+    expect(html).toContain('tabindex="0"');
+  });
+  it("keeps counting hidden locations", () => {
+    const only = buildReportGroups({ products, levels, pending: {}, locationIds: [W], filters: { search: "", lowOnly: false, showUntargeted: false } }).groups;
+    const html = renderToStaticMarkup(<InventoryTable groups={only} locations={[locations[0] as (typeof locations)[number]]} alerts />);
+    expect(html).toContain('<td class="inv-total">454</td>');
+  });
+  it("spans group headings over Product, Total and every location", () => {
+    const html = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} alerts />);
+    expect(html).toContain('<td colSpan="4"');
+  });
+  it("shows the total in the editable table too", () => {
+    const html = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} alerts onSave={noop} />);
+    expect(html).toContain('<td class="inv-total">454</td>');
+  });
+});
+
 describe("InventoryTable untracked switch", () => {
   const off = { ...products[0]!, variants: [{ ...products[0]!.variants[0]!, untracked: true }, products[0]!.variants[1]!] };
   const rows = (list: ReportProduct[], showUntracked: boolean) =>

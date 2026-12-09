@@ -67,6 +67,15 @@ describe('buildReportGroups', () => {
     expect(build().rowCount).toBe(2);
     expect(build({ search: 'zzz' }).rowCount).toBe(0);
   });
+  it('totals available units over every location, including hidden ones', () => {
+    expect(build({}, [W]).groups[0]?.rows[0]?.total).toBe(254);
+    expect(build({}, []).groups[0]?.rows[0]?.total).toBe(254);
+    expect(build({ showUntargeted: true }).groups[0]?.rows[1]?.total).toBe(9);
+  });
+  it('totals 0 for a variant with no stock records', () => {
+    const none = buildReportGroups({ products, levels: {}, pending: {}, locationIds: [W], filters: base });
+    expect(none.groups[0]?.rows[0]?.total).toBe(0);
+  });
   it('carries pending drafts into the cells', () => {
     const { groups } = buildReportGroups({ products, levels, pending: { mini: { [M]: 8 } }, locationIds: [M], filters: base });
     expect(groups[0]?.rows[0]?.cells[M]).toMatchObject({ pending: 8, covered: true });

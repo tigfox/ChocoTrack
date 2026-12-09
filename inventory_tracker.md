@@ -16,7 +16,7 @@ A second section of ChocoTrack, and its main purpose: watch selected inventory a
 | Alerts | **In the app only**: a banner on the Inventory page and a count on the sidebar link. No email, Slack or background jobs in v1. |
 | Transfers | The app **suggests** them. A button creates a **draft transfer in Shopify** for a person to review and mark ready. Nothing is created without a click. |
 | Transfer sources | Locations designated as **sources** in Settings (for example Warehouse and Factory). Everything else is a destination. |
-| Report layout | Rows are tracked variants down the left. Columns are stock locations across the top. Each cell shows the count and its target. |
+| Report layout | Rows are tracked variants down the left, then a narrow **Total** column (units in all locations). Columns are stock locations across the top. Each cell shows the count and its target. The header row, Product and Total stay in view while scrolling. |
 | Locations | All active locations are columns. Staff can hide some; the choice is remembered per browser. |
 | Editing | Inline, in the report table: the tracked flag, minimum and maximum. Shopify admin still works too. |
 | Scale | Roughly 100 to 500 tracked variants and about four locations. Needs search, filters and paging in the table. |
@@ -230,6 +230,15 @@ Every section on Settings is folded behind a disclosure triangle and starts clos
 - A variant whose name is not "Mini" but is sold in boxes of 100 needs its own override (the card adds them by name).
 - Rounding up can put a destination above its maximum; this is deliberate and flagged on the line.
 - Overrides match the variant name only, so renaming a variant in Shopify silently moves it back to the default.
+
+### Change 7: pinned headers, and a Total column (built 2026-12-08, waiting for review; store-team feedback)
+
+- **Headers stay put:** the location headers stayed at the top of the table only on paper (the table's wrapper scrolled sideways only, so the sticky header had nothing to stick to). The table now scrolls inside its own box (about the window height, at least 360px) and scrolls both ways inside it, so the headers stay at the top and **Product** stays at the left.
+- **Total column:** a new, very narrow column right after Product shows the units available in **all** locations, including locations hidden with the checkboxes (so it does not change when columns are hidden). It is plain available stock (no incoming figure, no low mark) and is pinned like Product. Product is a fixed 220px and Total 56px so the pinned offsets are exact.
+- **Group headings** (a product with several variants) span all columns and their text stays visible while scrolling across.
+- **Both tables:** the Inventory page and Settings > Tracked products share `InventoryTable`, so both get it.
+- **Accessibility:** the scrolling box is a labelled, keyboard-focusable region, and focus scrolling leaves room for the pinned columns.
+- **Tests:** `total` per row in `reportRows` (unit), render tests for the column and the heading span, and four browser tests ("Inventory table: pinned header, Product and Total": header stays at the top, Product and Total stay at the left at 220px and 56px, the total sums every location and ignores hidden ones, the Settings table pins the same way) pass on the dev app. In the same run, "lists products from every category by title" (Add products modal) failed; it fails the same way without this change, so it is not caused by it.
 
 ## Future development (planned, not started)
 
