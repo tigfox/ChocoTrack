@@ -94,6 +94,7 @@ describe('lookupLowStatus', () => {
   const routes = (setup?: object) => ({
     'query SourceLocations': settings(setup),
     'query Locations': { locations: { nodes: [{ id: W, name: 'Warehouse', isActive: true }] } },
+    'query FlagDefinition': { metafieldDefinitions: { nodes: [{ id: 'd' }] } },
     'query FlaggedProducts': { products: { nodes: [{ id: 'p1' }], pageInfo: { hasNextPage: false, endCursor: null } } },
     'query TrackedProducts': {
       nodes: [{ id: 'p1', title: 'Rum', featuredMedia: null, variants: { nodes: [{ id: 'v1', title: 'Mini', sku: 's', image: null, inventoryItem: { id: 'i1' }, targets: { value: JSON.stringify({ [W]: { min: 5, max: 9 } }), compareDigest: 'd' } }], pageInfo: { hasNextPage: false } } }],
@@ -150,6 +151,7 @@ describe('lookupLowStatus: a new install keeps alerts off while targets are adde
         return { metafieldsSet: { metafields: [{ key: 'setup', compareDigest: null }], userErrors: [] } };
       },
       'query Locations': { locations: { nodes: [{ id: W, name: 'Warehouse', isActive: true }] } },
+      'query FlagDefinition': { metafieldDefinitions: { nodes: [{ id: 'd' }] } },
       'query FlaggedProducts': () => ({ products: { nodes: withTargets ? [{ id: 'p1' }] : [], pageInfo: { hasNextPage: false, endCursor: null } } }),
       'query TrackedProducts': product,
       'query TrackedLevels': { nodes: [{ id: 'v1', inventoryItem: { inventoryLevels: { nodes: [{ location: { id: W }, quantities: [{ name: 'available', quantity: 1 }, { name: 'incoming', quantity: 0 }] }] } } }] },

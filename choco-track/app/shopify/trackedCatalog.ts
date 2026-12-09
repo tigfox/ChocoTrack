@@ -9,7 +9,7 @@ import { parseTargets } from '../domain/targets';
 import type { LevelMap, PendingMap, TrackedVariant } from '../domain/tracking';
 import { logError } from '../lib/logError';
 import { chunk } from './batch';
-import { friendlyMessage } from './errors';
+import { assertNoUserErrors, friendlyMessage, type UserError } from './errors';
 import type { GraphqlClient } from './client';
 import { listLocations } from './locations';
 import { loadForecasts, type ForecastResult } from './loadForecasts';
@@ -72,6 +72,39 @@ export interface InventoryReport {
   readonly draftsError?: string;
 }
 
+const DEFINITION_QUERY = `#graphql
+  query FlagDefinition($namespace: String!, $key: String!) {
+    metafieldDefinitions(ownerType: PRODUCT, namespace: $namespace, key: $key, first: 1) { nodes { id } }
+  }
+`;
+
+const CREATE_DEFINITION = `#graphql
+  mutation CreateTrackedDefinition($definition: MetafieldDefinitionInput!) {
+    metafieldDefinitionCreate(definition: $definition) { createdDefinition { id } userErrors { field message code } }
+  }
+`;
+
+/**
+ * The flag needs a searchable definition for Shopify to filter products by it. Without one Shopify silently ignores the
+ * filter and returns EVERY product, which made a new install look fully flagged. Returns true when this call created it
+ * (so nothing can be flagged yet). Already existing is fine.
+ */
+export const ensureFlagDefinition = async (client: GraphqlClient): Promise<boolean> => {
+  const found = await client<{ metafieldDefinitions: { nodes: readonly unknown[] } }>(DEFINITION_QUERY, TRACKED_METAFIELD);
+  if (found.metafieldDefinitions.nodes.length > 0) return false;
+  const data = await client<{ metafieldDefinitionCreate: { createdDefinition: { id: string } | null; userErrors: readonly UserError[] } }>(CREATE_DEFINITION, {
+    definition: {
+      name: 'Track inventory (ChocoTrack)',
+      ...TRACKED_METAFIELD,
+      ownerType: 'PRODUCT',
+      type: 'boolean',
+      capabilities: { adminFilterable: { enabled: true } },
+    },
+  });
+  assertNoUserErrors('Create flag definition', data.metafieldDefinitionCreate.userErrors.filter((e) => e.code !== 'TAKEN'));
+  return data.metafieldDefinitionCreate.createdDefinition !== null;
+};
+
 const FLAGGED_QUERY = `#graphql
   query FlaggedProducts($query: String!, $after: String) {
     products(first: ${PRODUCT_PAGE}, query: $query, after: $after) {
@@ -87,6 +120,7 @@ interface FlaggedPage {
 
 /** Ids of the products flagged for the report (read from Shopify's search, so a new flag lags by a few seconds). */
 export const findFlaggedProductIds = async (client: GraphqlClient): Promise<readonly string[]> => {
+  if (await ensureFlagDefinition(client)) return [];
   const query = `metafields.${TRACKED_METAFIELD.namespace}.${TRACKED_METAFIELD.key}:true`;
   const readPage = async (after: string | null, page: number, found: readonly string[]): Promise<readonly string[]> => {
     const data = await client<FlaggedPage>(FLAGGED_QUERY, { query, after });

@@ -135,6 +135,8 @@ Please report anything that looks wrong; the likeliest trouble spots are the tab
 
 The spike created and deleted its test definitions and metafields; the dev store has no leftovers.
 
+**Found on the live store (2026-12-08):** on a store that had never flagged a product, the filterable definition did not exist, Shopify ignored the metafield filter, and the Inventory report and Reset all settings treated every product as flagged. Fixed: every read of the flagged products first makes sure the definition exists (`ensureFlagDefinition` in `trackedCatalog.ts`), and a read that had to create it returns no products.
+
 ## Risks and open items
 
 - **Flag on the product, targets on the variant.** A flagged product's variants all appear as candidates; only those with targets are tracked. If staff flag a product but never set targets, it shows nothing by default, so the report explains this with a banner ("2 flagged products have no targets yet").

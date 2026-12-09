@@ -44,6 +44,7 @@ const reportRoutes = (over: Record<string, unknown> = {}) => ({
   'query SourceLocations': {
     currentAppInstallation: { metafield: { value: JSON.stringify([W]) }, packSizes: { value: JSON.stringify({ default: 1, groups: [] }) } },
   },
+  'query FlagDefinition': { metafieldDefinitions: { nodes: [{ id: 'd' }] } },
   'query FlaggedProducts': { products: { nodes: [{ id: P }], pageInfo: { hasNextPage: false, endCursor: null } } },
   'query TrackedProducts': { nodes: [productNode({ [W]: { min: 0, max: 100 }, [M]: { min: 10, max: 30 } })] },
   'query TrackedLevels': { nodes: [levelsNode(80, 4)] },
@@ -68,6 +69,7 @@ describe('handleInventory', () => {
 
   describe('setFlag', () => {
     const routes = {
+      'query FlagDefinition': { metafieldDefinitions: { nodes: [] } },
       'mutation CreateTrackedDefinition': { metafieldDefinitionCreate: { userErrors: [] } },
       'mutation SetMetafields': setOk,
       'query TrackedProducts': { nodes: [productNode()] },
