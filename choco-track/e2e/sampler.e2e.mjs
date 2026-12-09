@@ -680,3 +680,88 @@ describe('Settings: reset all settings', () => {
     assert.deepEqual(await snapshot(), before, 'nothing changed after Cancel');
   });
 });
+
+// --- A brand-new install --------------------------------------------------------------------------------------
+// A store that has never flagged a product has no `choco_track.tracked` definition. Shopify (API 2026-04 and 2026-07) then
+// ignores the metafield filter and returns EVERY product, which once made a new install look fully tracked. This test puts the
+// dev store back in that state, checks the app copes, and restores the flags it removed.
+const FLAG = { namespace: 'choco_track', key: 'tracked' };
+const flagDefinition = () =>
+  shopify(`query($n: String!, $k: String!) { metafieldDefinitions(ownerType: PRODUCT, namespace: $n, key: $k, first: 1) { nodes { id capabilities { adminFilterable { enabled } } } } }`, { n: FLAG.namespace, k: FLAG.key }).metafieldDefinitions.nodes[0];
+const flaggedProductIds = () => {
+  const ids = [];
+  for (let after = null; ; ) {
+    const { products } = shopify(
+      `query($after: String) { products(first: 100, after: $after) { nodes { id tracked: metafield(namespace: "${FLAG.namespace}", key: "${FLAG.key}") { value } } pageInfo { hasNextPage endCursor } } }`,
+      { after },
+    );
+    ids.push(...products.nodes.filter((p) => p.tracked?.value === 'true').map((p) => p.id));
+    if (!products.pageInfo.hasNextPage) return ids;
+    after = products.pageInfo.endCursor;
+  }
+};
+const restoreFlags = (ids) => {
+  for (let i = 0; i < ids.length; i += 25) {
+    const metafields = ids.slice(i, i + 25).map((ownerId) => ({ ownerId, ...FLAG, type: 'boolean', value: 'true' }));
+    const { metafieldsSet } = shopify(`mutation($m: [MetafieldsSetInput!]!) { metafieldsSet(metafields: $m) { userErrors { message } } }`, { m: metafields });
+    assert.deepEqual(metafieldsSet.userErrors, [], 'flags restored');
+  }
+};
+const until = async (what, check, { timeout = 60_000, every = 3_000 } = {}) => {
+  const end = Date.now() + timeout;
+  for (;;) {
+    const got = await check();
+    if (got) return got;
+    if (Date.now() > end) assert.fail(`timed out waiting for ${what}`);
+    await page.waitForTimeout(every);
+  }
+};
+// The search the app uses, on an API version where a missing definition makes Shopify ignore the filter.
+const searchFlagged = () =>
+  JSON.parse(
+    execFileSync('shopify', ['store', 'execute', '--store', STORE, '--version', '2026-04', '--json', '--query', `{ products(first: 250, query: "metafields.choco_track.tracked:true") { nodes { id } } }`], {
+      encoding: 'utf8',
+      env: { ...process.env, OPT_OUT_INSTRUMENTATION: 'true' },
+    }).replace(/^[^]*?(?=\{\n)/, ''),
+  ).data.products.nodes;
+
+describe('A brand-new install (no flag definition)', () => {
+  it('creates the definition, lists nothing as tracked, flags a product on request, and leaves the store as it was', async () => {
+    const before = flaggedProductIds();
+    const def = flagDefinition();
+    try {
+      // Put the store in a new install's state: no definition, no flagged products.
+      if (def) shopify(`mutation($id: ID!) { metafieldDefinitionDelete(id: $id, deleteAllAssociatedMetafields: true) { deletedDefinitionId userErrors { message } } }`, { id: def.id });
+      await until('the definition to be gone', () => !flagDefinition());
+      assert.ok(searchFlagged().length > 50, 'precondition: without the definition Shopify returns every product for the flag search (the old bug)');
+
+      // The first look at Settings must not list the whole catalog, and must create the definition.
+      await open('settings');
+      await app().locator('summary', { hasText: 'Tracked products' }).evaluate((el) => (el.parentElement.open = true));
+      await app().waitForFunction(() => /Nothing is tracked yet/.test(document.body.innerText), null, { timeout: 40_000 });
+      assert.equal(await app().locator('s-number-field[label$="minimum"]').count(), 0, 'no product is listed as tracked');
+      const created = await until('the app to create the definition', () => flagDefinition());
+      assert.equal(created.capabilities.adminFilterable.enabled, true, 'the new definition is searchable, which the flag search needs');
+
+      // Inventory: nothing to show, and no product rows.
+      await open('inventory');
+      assert.equal(await app().locator('[data-testid^="row-"]').count(), 0, 'no tracked rows on Inventory');
+      assert.doesNotMatch(await text(), /tracked products have no targets yet/, 'no "102 tracked products" banner');
+
+      // Add products still works from this state: track one, see it, then stop tracking it.
+      await open('settings');
+      await app().locator('summary', { hasText: 'Tracked products' }).evaluate((el) => (el.parentElement.open = true));
+      await app().locator('details', { has: app().locator('summary', { hasText: 'Tracked products' }) }).locator('s-button', { hasText: 'Add products' }).evaluate((el) => el.click(), null, { timeout: 30_000 });
+      await app().waitForFunction(() => document.querySelectorAll('#add-products-modal s-button').length > 2, null, { timeout: 30_000 });
+      const row = app().locator('#add-products-modal s-button', { hasText: /^Track$/ }).first();
+      await row.evaluate((el) => el.click());
+      await app().waitForFunction(() => [...document.querySelectorAll('#add-products-modal s-button')].some((b) => /^Stop tracking$/.test(b.textContent.trim())), null, { timeout: 30_000 });
+      await until('exactly one flagged product in the search', () => searchFlagged().length === 1, { timeout: 90_000 });
+      await app().locator('#add-products-modal s-button', { hasText: /^Stop tracking$/ }).first().evaluate((el) => el.click());
+      await app().waitForFunction(() => ![...document.querySelectorAll('#add-products-modal s-button')].some((b) => /^Stop tracking$/.test(b.textContent.trim())), null, { timeout: 30_000 });
+    } finally {
+      restoreFlags(before);
+    }
+    assert.deepEqual(flaggedProductIds().sort(), [...before].sort(), 'the same products are flagged as before');
+  });
+});
