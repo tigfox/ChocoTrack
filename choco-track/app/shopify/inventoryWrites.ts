@@ -6,7 +6,7 @@ import { serializePackSizes, type PackSizes } from '../domain/packSizes';
 import { serializePredictive, type PredictiveSettings } from '../domain/predictive';
 import { serializeSetup, type SetupState } from '../domain/setup';
 import { serializeSimulation, type SimulationSettings } from '../domain/simulation';
-import { PACK_SIZES_METAFIELD, PREDICTIVE_METAFIELD, SETUP_METAFIELD, SIMULATION_METAFIELD, SOURCES_METAFIELD, TARGETS_METAFIELD, TRACKED_METAFIELD, TRANSFER_TAG, UNTRACKED_METAFIELD } from './trackedCatalog';
+import { ensureFlagDefinition, PACK_SIZES_METAFIELD, PREDICTIVE_METAFIELD, SETUP_METAFIELD, SIMULATION_METAFIELD, SOURCES_METAFIELD, TARGETS_METAFIELD, TRACKED_METAFIELD, TRANSFER_TAG, UNTRACKED_METAFIELD } from './trackedCatalog';
 
 const SET_METAFIELDS = `#graphql
   mutation SetMetafields($metafields: [MetafieldsSetInput!]!) {
@@ -28,26 +28,6 @@ const setMetafield = async (client: GraphqlClient, label: string, metafield: Rec
   const { metafieldsSet } = await client<SetData>(SET_METAFIELDS, { metafields: [metafield] });
   assertNoUserErrors(label, metafieldsSet.userErrors);
   return metafieldsSet.metafields[0];
-};
-
-const CREATE_DEFINITION = `#graphql
-  mutation CreateTrackedDefinition($definition: MetafieldDefinitionInput!) {
-    metafieldDefinitionCreate(definition: $definition) { createdDefinition { id } userErrors { field message code } }
-  }
-`;
-
-/** The flag must have a searchable definition for Shopify to filter products by it. Already existing is fine. */
-const ensureFlagDefinition = async (client: GraphqlClient): Promise<void> => {
-  const data = await client<{ metafieldDefinitionCreate: { userErrors: readonly UserError[] } }>(CREATE_DEFINITION, {
-    definition: {
-      name: 'Track inventory (ChocoTrack)',
-      ...TRACKED_METAFIELD,
-      ownerType: 'PRODUCT',
-      type: 'boolean',
-      capabilities: { adminFilterable: { enabled: true } },
-    },
-  });
-  assertNoUserErrors('Create flag definition', data.metafieldDefinitionCreate.userErrors.filter((e) => e.code !== 'TAKEN'));
 };
 
 /** Flags or unflags a product for the Inventory report. */
