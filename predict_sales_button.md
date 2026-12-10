@@ -1,6 +1,6 @@
 # Predict Sales button (plan)
 
-Status: **built 2026-12-10 (W1-W5), waiting for review, then a dev-app browser test (W6).** Branch: `feat/predict-sales-button`, cut from `main` after the Total column (PR #37) merged.
+Status: **built 2026-12-10 (W1-W5); dev-app browser run done 2026-12-10 (W6, see below); waiting for review.** Branch: `feat/predict-sales-button`, cut from `main` after the Total column (PR #37) merged.
 
 ## Goal
 
@@ -87,3 +87,9 @@ On the Inventory page, before anyone creates a transfer, let the store team pres
 ## Review notes (2026-12-10)
 
 - Security review: no critical or high findings. Medium: no server-side limit on repeated `loadWeeklySales` calls (up to 40 order pages each); only the button's in-flight guard throttles it. `loadForecasts` has the same exposure and the route has no rate limiting for any intent, so a per-shop cooldown is left as a separate decision. `lookbackWeeks` is bounded 1-8 by the settings parser.
+
+## Browser run (2026-12-10, dev app, Simulate sales on)
+
+Passed: the three new tests (Predict Sales follows Refresh; estimates appear under every Total and Refresh clears them, Total stays 72px and the line fits; hiding a location does not change the estimates) and the four pinned-header tests (now with the 72px width). Seen by eye: `≈60/wk` and `≈18/wk` under the totals, the info banner "Simulated sales are on", buttons ordered Refresh, Predict Sales, Suggest transfers.
+
+**Not exercised:** real orders (the dev store has none, so only simulated sales were read); the failure banner (no way to deny `read_orders` on the dev app); the working dialog was too brief to catch with simulated sales (no network read). These are covered by unit tests only. After deploy, press Predict Sales once on production to see real numbers.
