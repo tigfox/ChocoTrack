@@ -17,11 +17,14 @@ import { setupFacts } from "../lib/setupFacts";
 import { addPending, mergeLevels, reconcileProducts } from "../lib/reportState";
 import type { InventoryReport } from "../shopify/trackedCatalog";
 import { fieldChecked, fieldValue } from "../wc";
+import { usePredictSales } from "../hooks/usePredictSales";
+import { PredictSalesBanner, PredictSalesDialog } from "./PredictSalesDialog";
 import { SetupGuide } from "./SetupGuide";
 import { InventoryTable } from "./InventoryTable";
 import { SuggestedTransfersModal } from "./SuggestedTransfersModal";
 
 const ROW_PAGE = 100;
+const NOOP = () => undefined;
 
 interface Props {
   readonly report: InventoryReport | undefined;
@@ -67,6 +70,7 @@ function LoadedInventory({ report, shopHandle, refreshing, onRefresh }: LoadedPr
   const [forecastNote, setForecastNote] = useState<string | undefined>();
   const [forecastStatus, setForecastStatus] = useState<"idle" | "loading" | "done">("idle");
   const predictiveOn = report.predictive.enabledLocationIds.length > 0;
+  const predictSales = usePredictSales();
   const latestForecast = useRef(createLatest());
   // Set the moment a read starts, before any state update lands, so React's double run of the effect in development reads once.
   const forecastRequested = useRef(false);
@@ -110,6 +114,7 @@ function LoadedInventory({ report, shopHandle, refreshing, onRefresh }: LoadedPr
     setForecasts({});
     setForecastNote(undefined);
     setForecastStatus("idle");
+    predictSales.clear();
     onRefresh();
   };
 
@@ -169,11 +174,15 @@ function LoadedInventory({ report, shopHandle, refreshing, onRefresh }: LoadedPr
         </s-button>
       )}
       <s-button slot="secondary-actions" loading={refreshing} onClick={refresh}>Refresh</s-button>
+      {alerts && setup.showTable && products.length > 0 && (
+        <s-button slot="secondary-actions" loading={predictSales.loading} disabled={predictSales.loading || refreshing} onClick={predictSales.run}>Predict Sales</s-button>
+      )}
 
       <s-stack gap="base">
         {notice && (
           <s-banner tone={notice.tone} dismissible>{notice.text}</s-banner>
         )}
+        <PredictSalesBanner note={predictSales.note} failed={predictSales.failed} onDismiss={predictSales.dismissNote} />
         {setup.showGuide && (
           <SetupGuide
             setup={setup}
@@ -251,7 +260,7 @@ function LoadedInventory({ report, shopHandle, refreshing, onRefresh }: LoadedPr
         ) : (
           <s-section>
             <s-stack gap="base">
-              <InventoryTable groups={limitGroups(groups, limit)} locations={visibleLocations} alerts={alerts} />
+              <InventoryTable groups={limitGroups(groups, limit)} locations={visibleLocations} alerts={alerts} roomForWeekly {...(predictSales.weekly ? { weeklySales: predictSales.weekly } : {})} />
               {rowCount > limit && (
                 <div>
                   <s-button onClick={() => setLimit((n) => n + ROW_PAGE)}>{`Show more (${rowCount - limit} left)`}</s-button>
@@ -262,6 +271,7 @@ function LoadedInventory({ report, shopHandle, refreshing, onRefresh }: LoadedPr
         )}
       </s-stack>
 
+      <PredictSalesDialog open={predictSales.loading} onDismiss={NOOP} />
       {alerts && (
       <SuggestedTransfersModal
         open={transfersOpen}

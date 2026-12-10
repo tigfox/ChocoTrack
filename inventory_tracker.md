@@ -241,6 +241,16 @@ Every section on Settings is folded behind a disclosure triangle and starts clos
 - **Accessibility:** the scrolling box is a labelled, keyboard-focusable region, and focus scrolling leaves room for the pinned columns.
 - **Tests:** `total` per row in `reportRows` (unit), render tests for the column and the heading span, and four browser tests ("Inventory table: pinned header, Product and Total": header stays at the top, Product and Total stay at the left at 220px and 56px, the total sums every location and ignores hidden ones, the Settings table pins the same way) pass on the dev app. In the same run, "lists products from every category by title" (Add products modal) failed; it fails the same way without this change, so it is not caused by it.
 
+### Change 8: Predict Sales button (built 2026-12-10, waiting for review and a dev-app browser test)
+
+Plan and decisions: [`predict_sales_button.md`](predict_sales_button.md). A **Predict Sales** button in the Inventory page's top row (after Refresh) reads recent sales and shows the **average units sold a week, in all locations**, as a small `≈12/wk` line under each variant's **Total** count.
+
+- **Rule:** sales over the Predictive **Lookback weeks** setting (default 4), added across every location (like Total, so it ignores the location checkboxes), divided by those weeks, or by the variant's exact age if it is younger. Under **Minimum history** (default 2 weeks) shows `-`. `<1/wk` for tiny values, `0/wk` for none. Works with Predictive Inventory switched off.
+- **When it reads:** only when pressed (an orders read is the expensive part), behind a "working" dialog that closes itself. The numbers stay until **Refresh**, which clears them. It is its own request (`loadWeeklySales`), separate from Suggest transfers.
+- **Failures:** if orders cannot be read (for example `read_orders` is not approved yet on production) a warning banner says so and the table is unchanged. More than 1,000 orders in the window, or simulated sales (dev app), show an info banner.
+- **Layout:** the Total column is 72px wide now (was 56px) so the line fits; Product stays 220px.
+- **Same limits as Predictive Inventory** (see `predictive_inventory.md`, Known limitations).
+
 ## Future development (planned, not started)
 
 ### Inventory history graphs (requested by the store team, 2026-11-27)

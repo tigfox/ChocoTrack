@@ -725,7 +725,7 @@ describe('Inventory table: pinned header, Product and Total', () => {
     assert.ok(m.left > 0, 'it really scrolled sideways');
     assert.ok(Math.abs(m.productGap) <= 1, `Product stays at the left edge (gap ${m.productGap})`);
     assert.ok(Math.abs(m.totalGap - m.productWidth) <= 1, `Total sits right after Product (gap ${m.totalGap}, Product ${m.productWidth})`);
-    assert.ok(Math.abs(m.productWidth - 220) <= 1 && Math.abs(m.totalWidth - 56) <= 1, `fixed widths hold (${m.productWidth} / ${m.totalWidth})`);
+    assert.ok(Math.abs(m.productWidth - 220) <= 1 && Math.abs(m.totalWidth - 72) <= 1, `fixed widths hold (${m.productWidth} / ${m.totalWidth})`);
   });
 
   it('shows a Total that sums every location, and hiding a location does not change it', async () => {
@@ -757,5 +757,46 @@ describe('Inventory table: pinned header, Product and Total', () => {
     const m = await measure(300, 300);
     assert.ok(Math.abs(m.headerGap) <= 1, `header stays at the top (gap ${m.headerGap})`);
     if (m.scrollable.x) assert.ok(Math.abs(m.productGap) <= 1, `Product stays at the left (gap ${m.productGap})`);
+  });
+});
+
+describe('Inventory: Predict Sales', () => {
+  const box = () => app().locator('.inv-scroll');
+  const secondary = () => app().locator('s-button[slot="secondary-actions"]');
+  it('sits in the top row after Refresh and Suggest transfers, with no estimates yet', async () => {
+    await open('inventory');
+    await app().waitForSelector('.inv-scroll', { state: 'attached', timeout: 30_000 });
+    const labels = await app().locator('s-page > s-button').evaluateAll((els) => els.map((e) => e.textContent.trim().replace(/\s*\(\d+\)$/, '')));
+    assert.ok(labels.indexOf('Refresh') >= 0 && labels.indexOf('Predict Sales') === labels.indexOf('Refresh') + 1, `Predict Sales follows Refresh (${labels})`);
+    assert.equal(await app().locator('.inv-weekly').count(), 0, 'nothing under Total before it is pressed');
+  });
+
+  it('shows a working dialog, then a weekly estimate under every Total, and Refresh clears it', async () => {
+    await open('inventory');
+    await app().waitForSelector('.inv-scroll', { state: 'attached', timeout: 30_000 });
+    await secondary().filter({ hasText: 'Predict Sales' }).first().evaluate((el) => el.click());
+    await app().waitForSelector('.inv-weekly', { state: 'attached', timeout: 90_000 });
+    const lines = await app().locator('tbody td.inv-total .inv-weekly').allInnerTexts();
+    assert.ok(lines.length > 0 && lines.every((t) => /^(≈\d+\/wk|<1\/wk|0\/wk|-)$/.test(t.trim())), `estimate labels (${lines.slice(0, 5)})`);
+    // The count is still first in the cell and the pinned layout is intact.
+    const m = await box().evaluate((el) => ({ w: el.querySelector('thead th.inv-total').getBoundingClientRect().width, fits: el.querySelector('td.inv-total').scrollWidth <= el.querySelector('td.inv-total').clientWidth + 1 }));
+    assert.ok(Math.abs(m.w - 72) <= 1 && m.fits, `Total stays 72px and the line fits (${JSON.stringify(m)})`);
+    await secondary().filter({ hasText: 'Refresh' }).first().evaluate((el) => el.click());
+    await app().waitForFunction(() => document.querySelectorAll('.inv-weekly').length === 0, null, { timeout: 30_000 });
+    assert.equal(await app().locator('.inv-weekly').count(), 0, 'Refresh clears the estimates');
+  });
+
+  it('does not change when a location is hidden (it counts every location, like Total)', async () => {
+    await open('inventory');
+    await app().waitForSelector('.inv-scroll', { state: 'attached', timeout: 30_000 });
+    await secondary().filter({ hasText: 'Predict Sales' }).first().evaluate((el) => el.click());
+    await app().waitForSelector('.inv-weekly', { state: 'attached', timeout: 90_000 });
+    const before = await app().locator('tbody td.inv-total .inv-weekly').allInnerTexts();
+    const checkbox = app().locator('s-checkbox[label="Warehouse"]').first();
+    await checkbox.evaluate((el) => el.click());
+    await page.waitForTimeout(1_500);
+    assert.deepEqual(await app().locator('tbody td.inv-total .inv-weekly').allInnerTexts(), before);
+    await checkbox.evaluate((el) => el.click());
+    await page.waitForTimeout(1_000);
   });
 });

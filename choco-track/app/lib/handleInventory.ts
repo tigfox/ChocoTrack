@@ -7,6 +7,8 @@ import { friendlyMessage } from '../shopify/errors';
 import { createDraftTransfer, savePackSizes, savePredictive, saveSetup, saveSimulation, saveSourceIds, saveVariantTargets, setProductFlag, setVariantUntracked } from '../shopify/inventoryWrites';
 import { resetAllSettings } from '../shopify/resetSettings';
 import { loadForecasts } from '../shopify/loadForecasts';
+import { loadWeeklySales } from '../shopify/loadWeeklySales';
+import type { WeeklySalesMap } from '../domain/weeklySales';
 import { findFlaggedProductIds, loadInventoryReport, loadLevels, loadProducts, loadTransferSettings, type ReportProduct } from '../shopify/trackedCatalog';
 import { parseFlagInput, parsePackSizesInput, parsePredictiveInput, parseResetInput, parseSimulationInput, parseSetupInput, parseSourcesInput, parseTargetsInput, parseTransferInput, parseUntrackedInput } from './inventoryInput';
 import { logError } from './logError';
@@ -36,6 +38,12 @@ export type InventoryResponse =
       readonly tracked?: { readonly products: readonly ReportProduct[]; readonly levels: LevelMap };
       /** Why the forecasts are missing or incomplete (a note for the person), after a `loadForecasts` request. */
       readonly forecastNote?: string;
+      /** Average units sold a week per variant, after a `loadWeeklySales` request. */
+      readonly weeklySales?: WeeklySalesMap;
+      /** Why the weekly sales are simulated, may be short, or are missing. */
+      readonly weeklySalesNote?: string;
+      /** True when orders could not be read at all, after a `loadWeeklySales` request. */
+      readonly weeklySalesFailed?: true;
       /** The setup guide state after a `setup` change. */
       readonly setup?: SetupState;
     }
@@ -167,6 +175,23 @@ const forecastsIntent = async (client: GraphqlClient): Promise<InventoryResponse
   return { ok: true, message: 'Forecast ready.', forecasts: result.forecasts, ...(result.note ? { forecastNote: result.note } : {}) };
 };
 
+/**
+ * Reads recent sales and averages them per week for each tracked variant, over all locations. Like the forecast, this is the
+ * expensive read, so it happens only when someone presses Predict Sales. Nothing is stored. Works with Predictive Inventory off.
+ */
+const weeklySalesIntent = async (client: GraphqlClient): Promise<InventoryResponse> => {
+  const { predictive, simulation } = await loadTransferSettings(client);
+  const products = await loadProducts(client, await findFlaggedProductIds(client));
+  const result = await loadWeeklySales(client, products.flatMap((p) => p.variants), predictive, new Date(), simulationAvailable() ? simulation : undefined);
+  return {
+    ok: true,
+    message: 'Weekly sales ready.',
+    weeklySales: result.weekly,
+    ...(result.note ? { weeklySalesNote: result.note } : {}),
+    ...(result.failed ? { weeklySalesFailed: true as const } : {}),
+  };
+};
+
 /** The tracked products and their stock, for the Settings cards that need them. Read when those cards are opened. */
 const trackedIntent = async (client: GraphqlClient): Promise<InventoryResponse> => {
   const products = await loadProducts(client, await findFlaggedProductIds(client));
@@ -242,6 +267,8 @@ export const handleInventory = async (client: GraphqlClient, raw: unknown): Prom
         return await trackedIntent(client);
       case 'loadForecasts':
         return await forecastsIntent(client);
+      case 'loadWeeklySales':
+        return await weeklySalesIntent(client);
       case 'createTransfers':
         return await createTransfers(client, raw);
       default:

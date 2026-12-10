@@ -1,5 +1,6 @@
 import { Fragment } from "react";
 import type { Targets } from "../domain/targets";
+import type { WeeklySalesMap } from "../domain/weeklySales";
 import type { Location } from "../domain/types";
 import type { InventoryResponse } from "../lib/handleInventory";
 import type { ReportGroup } from "../lib/reportRows";
@@ -15,12 +16,17 @@ const CSS = `
   .inv-table .inv-edit { min-width: 130px; }
   .inv-table .inv-sticky { position: sticky; left: 0; background: Canvas; z-index: 1; width: var(--inv-product-w); min-width: var(--inv-product-w); max-width: var(--inv-product-w); border-right: 1px solid #e1e3e5; font-weight: normal; overflow-wrap: anywhere; }
   .inv-table .inv-total { position: sticky; left: var(--inv-product-w); background: Canvas; z-index: 1; width: var(--inv-total-w); min-width: var(--inv-total-w); max-width: var(--inv-total-w); padding: 8px 6px; text-align: right; white-space: nowrap; overflow: hidden; font-variant-numeric: tabular-nums; border-right: 1px solid #e1e3e5; box-shadow: 2px 0 4px -2px rgba(0, 0, 0, 0.15); }
+  .inv-scroll.inv-wide { --inv-total-w: 72px; }
+  .inv-table .inv-weekly { font-size: 11px; font-weight: normal; color: #6d7175; }
   .inv-table thead .inv-sticky, .inv-table thead .inv-total { z-index: 3; font-weight: 600; }
   .inv-table .inv-group td { background: #f6f6f7; font-weight: 600; }
   .inv-table .inv-group-label { position: sticky; left: 0; display: inline-block; max-width: calc(100vw - 120px); }
   .inv-table .inv-low { box-shadow: inset 3px 0 0 #d82c0d; }
   .inv-table .inv-over { box-shadow: inset 3px 0 0 #2c6ecb; }
 `;
+
+const TOTAL_TITLE = "Available units in all locations, including hidden ones.";
+const WEEKLY_TITLE = " Under it: average units sold a week in all locations over the lookback (Predict Sales).";
 
 interface Props {
   readonly groups: readonly ReportGroup[];
@@ -31,20 +37,24 @@ interface Props {
   /** Without it the table is read-only (the Inventory page); with it every row is editable (Settings). */
   readonly onSave?: (variant: ReportVariant, targets: Targets) => Promise<InventoryResponse>;
   readonly onUntracked?: (variant: ReportVariant, untracked: boolean) => Promise<InventoryResponse>;
+  /** Average units sold a week per variant, after Predict Sales. Without it the Total cell shows only the count. */
+  readonly weeklySales?: WeeklySalesMap;
+  /** Make room under Total for the weekly line, even before Predict Sales has run (so pressing it does not shift the table). */
+  readonly roomForWeekly?: boolean;
 }
 
 /** Tracked variants down the left, one column per stock location. The table scrolls inside its own box: the header row stays at the top, and Product and Total stay at the left. */
-export function InventoryTable({ groups, locations, alerts, onSave, onUntracked }: Props) {
+export function InventoryTable({ groups, locations, alerts, onSave, onUntracked, weeklySales, roomForWeekly = false }: Props) {
   return (
     // A scrollable region must be focusable so keyboard-only users can scroll it.
     // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
-    <div className="inv-scroll" tabIndex={0} role="region" aria-label="Inventory by location">
+    <div className={roomForWeekly || weeklySales ? "inv-scroll inv-wide" : "inv-scroll"} tabIndex={0} role="region" aria-label="Inventory by location">
       <style>{CSS}</style>
       <table className="inv-table">
         <thead>
           <tr>
             <th scope="col" className="inv-sticky">Product</th>
-            <th scope="col" className="inv-total" title="Available units in all locations, including hidden ones">Total</th>
+            <th scope="col" className="inv-total" title={TOTAL_TITLE + (weeklySales ? WEEKLY_TITLE : "")}>Total</th>
             {locations.map((l) => (
               <th key={l.id} scope="col">{l.name}</th>
             ))}
@@ -71,6 +81,7 @@ export function InventoryTable({ groups, locations, alerts, onSave, onUntracked 
                     locations={locations}
                     editing={onSave !== undefined}
                     alerts={alerts}
+                    {...(weeklySales ? { weekly: { value: weeklySales[row.variant.id] } } : {})}
                     onSave={(targets) => (onSave ? onSave(row.variant, targets) : Promise.resolve({ ok: false as const, message: 'This table is read-only.' }))}
                     {...(onUntracked ? { onUntracked: (untracked: boolean) => onUntracked(row.variant, untracked) } : {})}
                   />
