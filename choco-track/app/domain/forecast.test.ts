@@ -1,4 +1,4 @@
-import { buildForecasts, daysUntil, expectedFrom, forecastFor, historyWeeks } from './forecast';
+import { buildForecasts, coveredWeeks, daysUntil, expectedFrom, forecastFor, historyWeeks } from './forecast';
 import { DEFAULT_PREDICTIVE, type PredictiveSettings } from './predictive';
 import type { TrackedVariant } from './tracking';
 
@@ -53,6 +53,19 @@ describe('historyWeeks', () => {
   });
 });
 
+describe('coveredWeeks', () => {
+  it('is the weeks from the oldest order read to now', () => {
+    expect(coveredWeeks('2026-11-15T12:00:00Z', NOW)).toBe(2);
+  });
+  it('is undefined when the read was complete or the date is unusable', () => {
+    expect(coveredWeeks(undefined, NOW)).toBeUndefined();
+    expect(coveredWeeks('garbage', NOW)).toBeUndefined();
+  });
+  it('is zero for a date in the future', () => {
+    expect(coveredWeeks('2027-01-01T00:00:00Z', NOW)).toBe(0);
+  });
+});
+
 describe('forecastFor', () => {
   it('spreads the weekly average evenly over the days to the deadline', () => {
     // 40 units over 4 weeks = 10 a week; 3 days of 10/7 = 4.28 -> 5
@@ -83,6 +96,14 @@ describe('buildForecasts', () => {
   const sales = { v1: { [L1]: 40, [L2]: 40 } };
   it('forecasts only enabled locations that have a target', () => {
     expect(buildForecasts({ ...base, variants: [variant('v1')], sales })).toEqual({ v1: { [L1]: { weeklyAvg: 10, expected: 8, days: 5 } } }); // 10/7*5 = 7.14
+  });
+  it('averages over the weeks a cut-off read actually covered, not the full lookback', () => {
+    // 40 units in the 2 weeks that were read = 20 a week (not 10 over four)
+    const f = buildForecasts({ ...base, variants: [variant('v1')], sales: { v1: { [L1]: 40 } }, coveredWeeks: 2 });
+    expect(f.v1?.[L1]?.weeklyAvg).toBe(20);
+  });
+  it('gives no forecast when the cut-off read covered less than the minimum history', () => {
+    expect(buildForecasts({ ...base, variants: [variant('v1')], sales: { v1: { [L1]: 40 } }, coveredWeeks: 1 })).toEqual({});
   });
   it('skips untracked variants and variants without a target at the location', () => {
     const f = buildForecasts({
