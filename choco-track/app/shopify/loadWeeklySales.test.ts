@@ -1,0 +1,63 @@
+import { DEFAULT_PREDICTIVE } from '../domain/predictive';
+import type { TrackedVariant } from '../domain/tracking';
+import { ShopifyApiError } from './errors';
+import { loadWeeklySales } from './loadWeeklySales';
+import { routedClient } from './routedClient';
+
+const L1 = 'gid://shopify/Location/1';
+const L2 = 'gid://shopify/Location/2';
+const NOW = new Date('2026-12-10T12:00:00Z');
+const variant: TrackedVariant = { id: 'gid://shopify/ProductVariant/1', productId: 'p', productTitle: 'P', title: 'V', sku: '', targets: { [L1]: { min: 2, max: 12 } } };
+const line = (location: string, quantity: number) => ({ status: 'SUCCESS', location: { id: location }, fulfillmentLineItems: { nodes: [{ quantity, lineItem: { variant: { id: variant.id } } }] } });
+const order = { cancelledAt: null, refunds: [], fulfillments: [line(L1, 24), line(L2, 8)] };
+const page = (hasNextPage = false) => ({ orders: { nodes: [order], pageInfo: { hasNextPage, endCursor: 'c' } } });
+
+describe('loadWeeklySales', () => {
+  it('reads nothing when nothing is tracked', async () => {
+    const client = routedClient({});
+    expect(await loadWeeklySales(client, [], DEFAULT_PREDICTIVE, NOW)).toEqual({ weekly: {} });
+    expect(client.calls).toHaveLength(0);
+  });
+  it('averages sales from every location over the lookback, with Predictive Inventory off', async () => {
+    const client = routedClient({ 'query SalesHistory': page() });
+    expect(DEFAULT_PREDICTIVE.enabledLocationIds).toEqual([]);
+    expect(await loadWeeklySales(client, [variant], DEFAULT_PREDICTIVE, NOW)).toEqual({ weekly: { [variant.id]: 8 } });
+  });
+  it('uses the lookback weeks from the settings', async () => {
+    const client = routedClient({ 'query SalesHistory': page() });
+    const out = await loadWeeklySales(client, [variant], { ...DEFAULT_PREDICTIVE, lookbackWeeks: 8 }, NOW);
+    expect(out.weekly[variant.id]).toBe(4);
+  });
+  it('says so when the orders read may be short', async () => {
+    const out = await loadWeeklySales(routedClient({ 'query SalesHistory': page(true) }), [variant], DEFAULT_PREDICTIVE, NOW);
+    expect(out.note).toMatch(/most recent orders/);
+    expect(Object.keys(out.weekly)).toEqual([variant.id]);
+  });
+  it('gives no numbers, with a message, when sales cannot be read', async () => {
+    const client = routedClient({ 'query SalesHistory': new ShopifyApiError('Access denied for orders field') });
+    const out = await loadWeeklySales(client, [variant], DEFAULT_PREDICTIVE, NOW);
+    expect(out.weekly).toEqual({});
+    expect(out.failed).toBe(true);
+    expect(out.note).toMatch(/Weekly sales could not be read/);
+    expect(out.note).toMatch(/permission/);
+  });
+
+  describe('simulated sales', () => {
+    const sim = { enabled: true, defaultRate: 50, rates: {} };
+    it('replaces the orders read and says so', async () => {
+      const client = routedClient({});
+      const out = await loadWeeklySales(client, [variant], DEFAULT_PREDICTIVE, NOW, sim);
+      expect(out.weekly[variant.id]).toBe(6); // 50% of a maximum of 12
+      expect(out.note).toMatch(/Simulated sales/);
+      expect(client.calls).toHaveLength(0);
+    });
+    it('ignores how new a variant is', async () => {
+      const young = { ...variant, createdAt: '2026-12-09T12:00:00Z' };
+      expect((await loadWeeklySales(routedClient({}), [young], DEFAULT_PREDICTIVE, NOW, sim)).weekly[variant.id]).toBe(6);
+    });
+    it('reads real orders when it is switched off', async () => {
+      const out = await loadWeeklySales(routedClient({ 'query SalesHistory': page() }), [variant], DEFAULT_PREDICTIVE, NOW, { ...sim, enabled: false });
+      expect(out).toEqual({ weekly: { [variant.id]: 8 } });
+    });
+  });
+});

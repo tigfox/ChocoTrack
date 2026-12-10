@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Location } from "../domain/types";
 import type { Targets } from "../domain/targets";
+import { formatWeekly } from "../domain/weeklySales";
 import type { InventoryResponse } from "../lib/handleInventory";
 import type { ReportRow } from "../lib/reportRows";
 import { draftsToTargets, sameTargets, targetsToDrafts, type Drafts } from "../lib/targetDrafts";
@@ -16,6 +17,8 @@ interface Props {
   readonly editing: boolean;
   /** False while setup is unfinished: cells show no low or over marks. */
   readonly alerts: boolean;
+  /** Set after Predict Sales: the estimate shown under Total (undefined value means too little history). */
+  readonly weekly?: { readonly value: number | undefined };
   readonly onSave: (targets: Targets) => Promise<InventoryResponse>;
   /** Switches this variant off for the report (or back on) and saves it straight away. */
   readonly onUntracked?: (untracked: boolean) => Promise<InventoryResponse>;
@@ -26,7 +29,7 @@ const draftIds = (row: ReportRow, locations: readonly Location[]): readonly stri
   ...new Set([...locations.map((l) => l.id), ...Object.keys(row.variant.targets)]),
 ];
 
-export function VariantRow({ row, productTitle, showProduct, locations, editing, alerts, onSave, onUntracked }: Props) {
+export function VariantRow({ row, productTitle, showProduct, locations, editing, alerts, weekly, onSave, onUntracked }: Props) {
   const { variant } = row;
   const ids = draftIds(row, locations);
   const [drafts, setDrafts] = useState<Drafts>(() => targetsToDrafts(variant.targets, ids));
@@ -100,7 +103,7 @@ export function VariantRow({ row, productTitle, showProduct, locations, editing,
           {problem && !problem.locationId && <s-text tone="critical">{problem.message}</s-text>}
         </s-stack>
       </th>
-      <td className="inv-total">{row.total}</td>
+      <td className="inv-total">{row.total}{weekly && <div className="inv-weekly" {...(weekly.value === undefined ? { title: "Not enough sales history for an estimate" } : {})}>{formatWeekly(weekly.value)}</div>}</td>
       {locations.map((l) => {
         const cell = row.cells[l.id];
         if (!editing || !cell) return cell ? <ReportCell key={l.id} cell={cell} alerts={alerts} /> : <td key={l.id} />;

@@ -109,6 +109,40 @@ describe("InventoryTable", () => {
   });
 });
 
+describe("InventoryTable weekly sales line", () => {
+  const ids = groups().flatMap((g) => g.rows.map((r) => r.variant.id));
+  it("shows nothing under Total until Predict Sales has run", () => {
+    const html = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} alerts />);
+    expect(html).not.toContain('class="inv-weekly"');
+    expect(html).toContain('<td class="inv-total">454</td>');
+  });
+  it("shows the weekly estimate under the total, with the count first", () => {
+    const html = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} alerts weeklySales={{ [ids[0] as string]: 12.4 }} />);
+    expect(html).toContain("454<div");
+    expect(html).toContain("≈12/wk");
+  });
+  it("shows a dash for a variant with no estimate and for one the read did not cover", () => {
+    const html = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} alerts weeklySales={{ [ids[0] as string]: undefined }} />);
+    expect(html.match(/class="inv-weekly"/g)?.length).toBeGreaterThanOrEqual(ids.length);
+    expect(html).toContain(">-</div>");
+  });
+  it("gives the dash a reason, and keeps the Settings table narrow unless there is room to be made", () => {
+    const dash = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} alerts weeklySales={{}} />);
+    expect(dash).toContain('title="Not enough sales history for an estimate"');
+    const plain = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} alerts onSave={noop} />);
+    expect(plain).toContain('class="inv-scroll"');
+    expect(renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} alerts roomForWeekly />)).toContain('class="inv-scroll inv-wide"');
+  });
+  it("explains the line in the header tooltip", () => {
+    const html = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} alerts weeklySales={{}} />);
+    expect(html).toMatch(/title="[^"]*units sold a week/);
+  });
+  it("shows it in the editable table too", () => {
+    const html = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} alerts onSave={noop} weeklySales={{ [ids[0] as string]: 3 }} />);
+    expect(html).toContain("≈3/wk");
+  });
+});
+
 describe("InventoryTable total column", () => {
   it("puts a pinned Total column right after Product, counting every location", () => {
     const html = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} alerts />);

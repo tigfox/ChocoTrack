@@ -251,6 +251,30 @@ describe('handleInventory', () => {
     });
   });
 
+  describe('loadWeeklySales', () => {
+    afterEach(() => vi.unstubAllEnvs());
+    const order = { cancelledAt: null, refunds: [], fulfillments: [{ status: 'SUCCESS', location: { id: M }, fulfillmentLineItems: { nodes: [{ quantity: 28, lineItem: { variant: { id: V } } }] } }] };
+    const sales = { 'query SalesHistory': { orders: { nodes: [order], pageInfo: { hasNextPage: false, endCursor: null } } } };
+    it('returns the weekly sales even when Predictive Inventory is off everywhere', async () => {
+      const out = await handleInventory(routedClient(reportRoutes(sales)), { intent: 'loadWeeklySales' });
+      expect(out).toMatchObject({ ok: true, message: 'Weekly sales ready.' });
+      expect(out.ok && out.weeklySales?.[V]).toBe(7);
+    });
+    it('answers with a note, not a failure, when orders cannot be read', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const denied = { 'query SalesHistory': new ShopifyApiError('Access denied for orders field. Required access: `read_orders` access scope.') };
+      const out = await handleInventory(routedClient(reportRoutes(denied)), { intent: 'loadWeeklySales' });
+      expect(out).toMatchObject({ ok: true, weeklySales: {}, weeklySalesFailed: true, weeklySalesNote: expect.stringContaining('Weekly sales could not be read') });
+      vi.restoreAllMocks();
+    });
+    it('fails with a message when the products cannot be read', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const out = await handleInventory(routedClient(reportRoutes({ ...sales, 'query FlaggedProducts': new ShopifyApiError('Throttled') })), { intent: 'loadWeeklySales' });
+      expect(out.ok).toBe(false);
+      vi.restoreAllMocks();
+    });
+  });
+
   describe('createTransfers', () => {
     it('recomputes from fresh data and creates one draft per route, tagged and keyed', async () => {
       const client = routedClient(reportRoutes({ 'mutation CreateDraftTransfer': created }));

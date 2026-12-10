@@ -146,3 +146,21 @@ describe("Inventory homepage after setup is restarted on an install with targets
     expect(html).not.toContain("below the minimum");
   });
 });
+
+describe("Predict Sales button", () => {
+  const done = render(report({ setup: state({ completed: true }) }));
+  it("sits in the top row after Refresh, next to Suggest transfers", () => {
+    expect(done).toContain("Predict Sales</s-button>");
+    expect(done.indexOf("Suggest transfers")).toBeLessThan(done.indexOf(">Refresh</s-button>"));
+    expect(done.indexOf(">Refresh</s-button>")).toBeLessThan(done.indexOf(">Predict Sales</s-button>"));
+    expect(done).toMatch(/slot="secondary-actions"[^>]*>Predict Sales/);
+  });
+  it("includes the working dialog, closed until pressed, and no estimates yet", () => {
+    expect(done).toContain('id="predict-sales-modal"');
+    expect(done).not.toContain('class="inv-weekly"');
+  });
+  it("is not offered before setup is finished, or with nothing tracked", () => {
+    expect(render(report({ setup: state() }))).not.toContain(">Predict Sales</s-button>");
+    expect(render(report({ products: [], levels: {}, setup: state({ completed: true }) }))).not.toContain(">Predict Sales</s-button>");
+  });
+});
