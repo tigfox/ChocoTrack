@@ -183,11 +183,11 @@ Its saved targets are kept, so unticking the box restores it as it was.
 
 Human test checklist step 6 changes: quantities are whole packs of each variant's group size (default 1), a line that was rounded up says so, and after creating a draft the **Open draft** link opens it in Shopify. New steps: on **Settings**, make a pack size group (for example 100), add the minis to it with **Add products**, save, reload (the group and the variant names stay) and see the suggestions change; try 0 or 2.5 (a message, nothing saved), and add a variant that is already in another group (it moves).
 
-### Change 4: setup guide, and no alerts until it is finished (built 2026-11-27, waiting for review and human testing)
+### Change 4: setup guide, and no alerts until it is finished (built 2026-11-27, merged in PR #31, live in production 2026-12-07)
 
 A four-step **Setup guide** on the Inventory homepage (products, targets, optional transfers, **Turn on alerts**), built to Shopify's setup guide pattern. Until alerts are turned on, nothing alerts: no sidebar count (it reads `Inventory (setup)`), red banner, Low or Over max marks, Low only filter, Suggest transfers or nudges, and the table is hidden until a product is flagged. Stored as `$app:inventory/setup`; a store already in use is set up automatically (decided once at the first look). **Settings > Setup guide** restarts it. Settings > **Setup guide and reset** also has **Reset all settings** (behind a confirmation) to start over as a new install. Plan, as-built notes and the human checklist: [`inventory_onboarding_plan.md`](inventory_onboarding_plan.md).
 
-### Change 5: Predictive Inventory (built 2026-11-29, rule revised the same day; waiting for review and human testing)
+### Change 5: Predictive Inventory (built 2026-11-29, rule revised the same day; merged in PR #32, live in production 2026-12-07)
 
 Plan, decisions and the data spike: [`predictive_inventory.md`](predictive_inventory.md). A retail location must be stocked **between its minimum and maximum on the restock day (Friday by default)**. Where Predictive Inventory is switched on for a location, a suggested transfer includes an item that is **below its minimum now, or expected to be below it by the restock day** because of sales, and aims for the maximum on that day.
 
@@ -205,9 +205,10 @@ Plan, decisions and the data spike: [`predictive_inventory.md`](predictive_inven
 - **Warehouse overstock:** the Warehouse holds overstock, so it often lacks many products; that is expected, and the Factory then supplies them in the source order.
 - **Settings loads lazily:** the Settings page no longer reads every tracked product on each visit; the Tracked products and Simulate sales cards load them the first time they are opened (`loadTracked`).
 - **Dev store note:** variants are judged by their Shopify creation date, so the dev store's imported products (2026-11-24) get no forecast until they are old enough for the minimum history (use Simulate sales to try it now).
-- **Release:** `read_orders` is in `shopify.app.toml` (dev app) only. Production's config gets it at release, after testing; the store then approves the permission. Until then production shows the "could not read sales" note if someone turns the switch on.
+- **Release (2026-12-07):** `read_orders` is now in both `shopify.app.toml` and `shopify.app.chocotrack-production.toml`. It was released with `shopify app deploy --config chocotrack-production` and approved by the store in the admin; Predictive Inventory then worked in production (owner-confirmed). A store that has not approved the permission still sees the "could not read sales" note when the switch is on.
+- **Production browser run (2026-12-07):** `APP_HANDLE=chocotrack-production npm run test:e2e` passed 27 of 28. The failure, "lists products from every category by title, and Show more reaches the rest", is a race in the test: it clicks Add products right after opening the Tracked products card, before the page has finished loading, so the click does nothing and the modal says "No products found." With a few seconds' wait the modal lists products and the search endpoint returns them. Fix pending: make the test wait for the page (or retry the click). The Predictive Inventory settings test passes.
 
-### Change 6: Inventory page for looking, Settings for editing (built 2026-11-29, waiting for review and human testing)
+### Change 6: Inventory page for looking, Settings for editing (built 2026-11-29, merged in PR #32, live in production 2026-12-07)
 
 How the store views restocks: the home page is for reading, the Settings page is for changing what is tracked.
 
