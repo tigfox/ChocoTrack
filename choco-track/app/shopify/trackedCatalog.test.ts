@@ -33,18 +33,38 @@ const productNode = (id: string, title: string, variants: unknown[], hasNext = f
   variants: { nodes: variants, pageInfo: { hasNextPage: hasNext } },
 });
 
+const defExists = { metafieldDefinitions: { nodes: [{ id: 'd1' }] } };
+const defMissing = { metafieldDefinitions: { nodes: [] } };
+const defCreated = { metafieldDefinitionCreate: { createdDefinition: { id: 'd2' }, userErrors: [] } };
+
 describe('findFlaggedProductIds', () => {
   it('searches by the product flag and returns the ids', async () => {
-    const client = fakeClient({ products: { nodes: [{ id: 'p1' }, { id: 'p2' }], pageInfo: { hasNextPage: false, endCursor: null } } });
+    const client = fakeClient(defExists, { products: { nodes: [{ id: 'p1' }, { id: 'p2' }], pageInfo: { hasNextPage: false, endCursor: null } } });
     await expect(findFlaggedProductIds(client)).resolves.toEqual(['p1', 'p2']);
-    expect(client.calls[0]?.variables).toMatchObject({ query: 'metafields.choco_track.tracked:true' });
+    expect(client.calls[1]?.variables).toMatchObject({ query: 'metafields.choco_track.tracked:true' });
   });
   it('follows pages and stops at the safety cap', async () => {
     const page = (id: string, next: boolean) => ({ products: { nodes: [{ id }], pageInfo: { hasNextPage: next, endCursor: `c-${id}` } } });
-    const client = fakeClient(page('p1', true), page('p2', true), page('p3', true));
+    const client = fakeClient(defExists, page('p1', true), page('p2', true), page('p3', true));
     await expect(findFlaggedProductIds(client)).resolves.toEqual(['p1', 'p2']);
+    expect(client.calls).toHaveLength(3);
+    expect(client.calls[2]?.variables).toMatchObject({ after: 'c-p1' });
+  });
+  it('creates the searchable flag definition when the store has none, and searches nothing: without it Shopify ignores the filter and returns every product', async () => {
+    const client = fakeClient(defMissing, defCreated);
+    await expect(findFlaggedProductIds(client)).resolves.toEqual([]);
     expect(client.calls).toHaveLength(2);
-    expect(client.calls[1]?.variables).toMatchObject({ after: 'c-p1' });
+    expect(client.calls[1]?.query).toContain('metafieldDefinitionCreate');
+    expect(client.calls[1]?.variables).toMatchObject({ definition: { namespace: 'choco_track', key: 'tracked', ownerType: 'PRODUCT', capabilities: { adminFilterable: { enabled: true } } } });
+  });
+  it('treats a definition created by someone else a moment ago (TAKEN) as existing and searches', async () => {
+    const taken = { metafieldDefinitionCreate: { createdDefinition: null, userErrors: [{ message: 'in use', code: 'TAKEN' }] } };
+    const client = fakeClient(defMissing, taken, { products: { nodes: [{ id: 'p1' }], pageInfo: { hasNextPage: false, endCursor: null } } });
+    await expect(findFlaggedProductIds(client)).resolves.toEqual(['p1']);
+  });
+  it('fails loudly when the definition cannot be created, instead of listing every product', async () => {
+    const bad = { metafieldDefinitionCreate: { createdDefinition: null, userErrors: [{ message: 'nope', code: 'INVALID' }] } };
+    await expect(findFlaggedProductIds(fakeClient(defMissing, bad))).rejects.toThrow();
   });
 });
 
@@ -225,6 +245,7 @@ describe('loadInventoryReport', () => {
   const routes = (over: Record<string, unknown> = {}) => ({
     'query Locations': { locations: { nodes: [{ id: W, name: 'Warehouse', isActive: true }, { id: M, name: 'Market', isActive: false }] } },
     'query SourceLocations': { currentAppInstallation: { metafield: { value: JSON.stringify([W]) } } },
+    'query FlagDefinition': { metafieldDefinitions: { nodes: [{ id: 'd' }] } },
     'query FlaggedProducts': { products: { nodes: [{ id: 'p1' }], pageInfo: { hasNextPage: false, endCursor: null } } },
     'query TrackedProducts': { nodes: [productNode('p1', 'Rum', [variantNode('v1', { targets: { value: JSON.stringify({ [W]: { min: 5, max: 20 } }), compareDigest: 'd' } })])] },
     'query TrackedLevels': { nodes: [levelsNode] },

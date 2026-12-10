@@ -17,6 +17,8 @@ import {
 const W = 'gid://shopify/Location/1';
 const M = 'gid://shopify/Location/2';
 const defined = { metafieldDefinitionCreate: { createdDefinition: { id: 'd' }, userErrors: [] } };
+const defMissing = { metafieldDefinitions: { nodes: [] } };
+const defExists = { metafieldDefinitions: { nodes: [{ id: 'd' }] } };
 const taken = { metafieldDefinitionCreate: { createdDefinition: null, userErrors: [{ message: 'in use', code: 'TAKEN' }] } };
 const setOk = (digest: string | null = 'dg') => ({ metafieldsSet: { metafields: [{ key: 'k', compareDigest: digest }], userErrors: [] } });
 
@@ -42,23 +44,28 @@ describe('setVariantUntracked', () => {
 
 describe('setProductFlag', () => {
   it('creates a searchable definition, then sets the flag', async () => {
-    const client = fakeClient(defined, setOk());
+    const client = fakeClient(defMissing, defined, setOk());
     await setProductFlag(client, 'gid://shopify/Product/1', true);
-    expect(client.calls[0]?.variables).toMatchObject({
+    expect(client.calls[1]?.variables).toMatchObject({
       definition: { namespace: 'choco_track', key: 'tracked', ownerType: 'PRODUCT', type: 'boolean', capabilities: { adminFilterable: { enabled: true } } },
     });
-    expect(client.calls[1]?.variables).toEqual({
+    expect(client.calls[2]?.variables).toEqual({
       metafields: [{ ownerId: 'gid://shopify/Product/1', namespace: 'choco_track', key: 'tracked', type: 'boolean', value: 'true' }],
     });
   });
   it('carries on when the definition already exists', async () => {
-    const client = fakeClient(taken, setOk());
+    const client = fakeClient(defExists, setOk());
     await expect(setProductFlag(client, 'p', true)).resolves.toBeUndefined();
     expect(client.calls).toHaveLength(2);
   });
+  it('carries on when someone created the definition a moment ago (TAKEN)', async () => {
+    const client = fakeClient(defMissing, taken, setOk());
+    await expect(setProductFlag(client, 'p', true)).resolves.toBeUndefined();
+    expect(client.calls).toHaveLength(3);
+  });
   it('fails on any other definition error', async () => {
     const bad = { metafieldDefinitionCreate: { createdDefinition: null, userErrors: [{ message: 'nope', code: 'INVALID' }] } };
-    await expect(setProductFlag(fakeClient(bad), 'p', true)).rejects.toThrow('nope');
+    await expect(setProductFlag(fakeClient(defMissing, bad), 'p', true)).rejects.toThrow('nope');
   });
   it('unflagging only writes false', async () => {
     const client = fakeClient(setOk());

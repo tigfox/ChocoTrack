@@ -2,7 +2,7 @@
 
 A second section of ChocoTrack, and its main purpose: watch selected inventory against per-location targets, flag what is low, and suggest transfers between locations. The Sampler Builder (`sampler_builder.md`) stays as it is.
 
-**Update (2026-12-07): Predictive Inventory, the read-only Inventory page and the setup guide are merged (PR #31 and PR #32) and deployed to production. `read_orders` is in the production app config, the store approved it, and Predictive Inventory is confirmed working in production (Change 5). Browser tests against production: 27 of 28 pass; the failing one is a test timing race (Change 5). Next: store-team use of Predictive Inventory, the live-store install, then the history graphs under Future development. The dev store was reset for onboarding tests; `./start.sh` starts the dev server.** **Earlier update (2026-11-27): the setup guide and Reset all settings were built and tested on the dev app (PR #31, see Change 4 and `inventory_onboarding_plan.md`).** **Status (2026-11-24): development is done and deployed (follow-ups since 2026-11-24: Pack Size groups, an Untracked checkbox per variant, a warning before Done editing drops unsaved rows, and an Add products list sorted by title with Show more; see the Change 2 and Change 3 sections). 731 unit tests and 22 browser tests pass. Next is the live store (`StoreTasks.pdf`, then install). Earlier status (2026-11-24): all development is done, the app is live and hardened at `https://chocotrack.franson.nyc`, and the owner has tested Inventory, Assemble, Disassemble, Settings and printing on it in the dev store (all good). Next is acceptance testing by the store team using the checklist below.** Phases I0 to I6 (2026-11-13) plus the follow-up changes of 2026-11-17 are complete: draft-transfer links, pack sizes (called "Send in multiples of" then, "Pack Size" since 2026-11-24), a folded-up Settings page titled "ChocoTrack Settings", and typed kit sizes (1 to 48). (547 unit and render tests passed at that time.) See `sampler_builder.md`, Phase 7 and "Security review", for hosting, the review and what is deferred (custom distribution for the real store, a larger Droplet, a second dev store for the cross-shop test).
+**Update (2026-12-08): the setup guide, Predictive Inventory and a fix for new installs listing every product as tracked (#34, see "Found on the live store" below) are merged and deployed; 28 browser tests pass against the deployed build. Earlier update follows.** **Update (2026-11-27): the setup guide and Reset all settings are built and tested on the dev app, in PR #31, not yet merged or deployed (see Change 4 and `inventory_onboarding_plan.md`); the dev store was reset for onboarding tests; `./start.sh` starts the dev server. Earlier status follows.** **Status (2026-11-24): development is done and deployed (follow-ups since 2026-11-24: Pack Size groups, an Untracked checkbox per variant, a warning before Done editing drops unsaved rows, and an Add products list sorted by title with Show more; see the Change 2 and Change 3 sections). 731 unit tests and 22 browser tests pass. Next is the live store (`StoreTasks.pdf`, then install). Earlier status (2026-11-24): all development is done, the app is live and hardened at `https://chocotrack.franson.nyc`, and the owner has tested Inventory, Assemble, Disassemble, Settings and printing on it in the dev store (all good). Next is acceptance testing by the store team using the checklist below.** Phases I0 to I6 (2026-11-13) plus the follow-up changes of 2026-11-17 are complete: draft-transfer links, pack sizes (called "Send in multiples of" then, "Pack Size" since 2026-11-24), a folded-up Settings page titled "ChocoTrack Settings", and typed kit sizes (1 to 48). (547 unit and render tests passed at that time.) See `sampler_builder.md`, Phase 7 and "Security review", for hosting, the review and what is deferred (custom distribution for the real store, a larger Droplet, a second dev store for the cross-shop test).
 
 ## Decisions (from the store team)
 
@@ -16,7 +16,7 @@ A second section of ChocoTrack, and its main purpose: watch selected inventory a
 | Alerts | **In the app only**: a banner on the Inventory page and a count on the sidebar link. No email, Slack or background jobs in v1. |
 | Transfers | The app **suggests** them. A button creates a **draft transfer in Shopify** for a person to review and mark ready. Nothing is created without a click. |
 | Transfer sources | Locations designated as **sources** in Settings (for example Warehouse and Factory). Everything else is a destination. |
-| Report layout | Rows are tracked variants down the left. Columns are stock locations across the top. Each cell shows the count and its target. |
+| Report layout | Rows are tracked variants down the left, then a narrow **Total** column (units in all locations). Columns are stock locations across the top. Each cell shows the count and its target. The header row, Product and Total stay in view while scrolling. |
 | Locations | All active locations are columns. Staff can hide some; the choice is remembered per browser. |
 | Editing | Inline, in the report table: the tracked flag, minimum and maximum. Shopify admin still works too. |
 | Scale | Roughly 100 to 500 tracked variants and about four locations. Needs search, filters and paging in the table. |
@@ -135,6 +135,8 @@ Please report anything that looks wrong; the likeliest trouble spots are the tab
 
 The spike created and deleted its test definitions and metafields; the dev store has no leftovers.
 
+**Found on the live store (2026-12-08):** on a store that had never flagged a product, the filterable definition did not exist, Shopify ignored the metafield filter, and the Inventory report and Reset all settings treated every product as flagged. Fixed: every read of the flagged products first makes sure the definition exists (`ensureFlagDefinition` in `trackedCatalog.ts`), and a read that had to create it returns no products.
+
 ## Risks and open items
 
 - **Flag on the product, targets on the variant.** A flagged product's variants all appear as candidates; only those with targets are tracked. If staff flag a product but never set targets, it shows nothing by default, so the report explains this with a banner ("2 flagged products have no targets yet").
@@ -229,6 +231,15 @@ Every section on Settings is folded behind a disclosure triangle and starts clos
 - A variant whose name is not "Mini" but is sold in boxes of 100 needs its own override (the card adds them by name).
 - Rounding up can put a destination above its maximum; this is deliberate and flagged on the line.
 - Overrides match the variant name only, so renaming a variant in Shopify silently moves it back to the default.
+
+### Change 7: pinned headers, and a Total column (built 2026-12-08, waiting for review; store-team feedback)
+
+- **Headers stay put:** the location headers stayed at the top of the table only on paper (the table's wrapper scrolled sideways only, so the sticky header had nothing to stick to). The table now scrolls inside its own box (about the window height, at least 360px) and scrolls both ways inside it, so the headers stay at the top and **Product** stays at the left.
+- **Total column:** a new, very narrow column right after Product shows the units available in **all** locations, including locations hidden with the checkboxes (so it does not change when columns are hidden). It is plain available stock (no incoming figure, no low mark) and is pinned like Product. Product is a fixed 220px and Total 56px so the pinned offsets are exact.
+- **Group headings** (a product with several variants) span all columns and their text stays visible while scrolling across.
+- **Both tables:** the Inventory page and Settings > Tracked products share `InventoryTable`, so both get it.
+- **Accessibility:** the scrolling box is a labelled, keyboard-focusable region, and focus scrolling leaves room for the pinned columns.
+- **Tests:** `total` per row in `reportRows` (unit), render tests for the column and the heading span, and four browser tests ("Inventory table: pinned header, Product and Total": header stays at the top, Product and Total stay at the left at 220px and 56px, the total sums every location and ignores hidden ones, the Settings table pins the same way) pass on the dev app. In the same run, "lists products from every category by title" (Add products modal) failed; it fails the same way without this change, so it is not caused by it.
 
 ## Future development (planned, not started)
 

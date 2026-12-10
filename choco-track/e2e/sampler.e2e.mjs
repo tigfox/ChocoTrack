@@ -459,7 +459,8 @@ describe('Settings: Tracked products', () => {
   it('lists products from every category by title, and Show more reaches the rest', async () => {
     await open('settings');
     await openCard();
-    await app().locator('s-button', { hasText: 'Add products' }).first().evaluate((el) => el.click());
+    // The card reads its products when opened and shows its button after that; Pack Size has an Add products button of its own, so name the card.
+    await app().locator('details', { has: app().locator('summary', { hasText: 'Tracked products' }) }).locator('s-button', { hasText: 'Add products' }).evaluate((el) => el.click(), null, { timeout: 30_000 });
     await app().waitForFunction(() => /100% Cacao/.test(document.querySelector('#add-products-modal')?.textContent ?? ''), null, { timeout: 30_000 });
     const first = await trackButtons();
     assert.equal(first, 50, 'starts at 50 results');
@@ -677,5 +678,84 @@ describe('Settings: reset all settings', () => {
 
     await open('inventory');
     assert.deepEqual(await snapshot(), before, 'nothing changed after Cancel');
+  });
+});
+
+describe('Inventory table: pinned header, Product and Total', () => {
+  const box = () => app().locator('.inv-scroll');
+  // Pixel positions of the pinned cells next to the scrolling box, measured after scrolling it.
+  const measure = (top, left) =>
+    box().evaluate(
+      (el, [t, l]) => {
+        el.scrollTop = t;
+        el.scrollLeft = l;
+        const r = (n) => n.getBoundingClientRect();
+        const b = r(el);
+        const scrollable = { y: el.scrollHeight > el.clientHeight, x: el.scrollWidth > el.clientWidth };
+        const lastRow = [...el.querySelectorAll('tbody tr:not(.inv-group)')].pop();
+        return {
+          scrollable,
+          top: el.scrollTop,
+          left: el.scrollLeft,
+          headerGap: r(el.querySelector('thead th.inv-total')).top - b.top,
+          productGap: r(el.querySelector('tbody th.inv-sticky')).left - b.left,
+          totalGap: r(el.querySelector('tbody td.inv-total')).left - b.left,
+          productWidth: r(el.querySelector('thead th.inv-sticky')).width,
+          totalWidth: r(el.querySelector('thead th.inv-total')).width,
+          lastRowVisible: r(lastRow).top < b.bottom,
+        };
+      },
+      [top, left],
+    );
+
+  it('keeps the location headers at the top while scrolling down', async () => {
+    await open('inventory');
+    await app().waitForSelector('.inv-scroll', { state: 'attached', timeout: 30_000 });
+    const m = await measure(400, 0);
+    assert.ok(m.scrollable.y, 'the table has more rows than fit in its box');
+    assert.ok(m.top > 0, 'it really scrolled');
+    assert.ok(Math.abs(m.headerGap) <= 1, `header stays at the top of the box (gap ${m.headerGap})`);
+  });
+
+  it('keeps Product and Total at the left while scrolling across, with exact widths', async () => {
+    await open('inventory');
+    await app().waitForSelector('.inv-scroll', { state: 'attached', timeout: 30_000 });
+    const m = await measure(0, 300);
+    if (!m.scrollable.x) return; // a wide window fits every column: nothing to scroll across
+    assert.ok(m.left > 0, 'it really scrolled sideways');
+    assert.ok(Math.abs(m.productGap) <= 1, `Product stays at the left edge (gap ${m.productGap})`);
+    assert.ok(Math.abs(m.totalGap - m.productWidth) <= 1, `Total sits right after Product (gap ${m.totalGap}, Product ${m.productWidth})`);
+    assert.ok(Math.abs(m.productWidth - 220) <= 1 && Math.abs(m.totalWidth - 56) <= 1, `fixed widths hold (${m.productWidth} / ${m.totalWidth})`);
+  });
+
+  it('shows a Total that sums every location, and hiding a location does not change it', async () => {
+    await open('inventory');
+    await app().waitForSelector('.inv-scroll', { state: 'attached', timeout: 30_000 });
+    const totals = () => app().locator('tbody td.inv-total').allInnerTexts();
+    const before = await totals();
+    assert.ok(before.length > 0 && before.every((t) => /^\d+$/.test(t.trim())), `numeric totals (${before.slice(0, 5)})`);
+    // Each cell shows its available count first ("-" when the location does not stock it).
+    const sumOfCells = await app().locator('tbody tr:not(.inv-group)').first().evaluate((tr) =>
+      [...tr.querySelectorAll('td.inv-cell')].reduce((n, td) => n + (Number(td.querySelector('s-text')?.textContent.trim()) || 0), 0),
+    );
+    const allShown = await app().locator('s-checkbox[label]').evaluateAll((boxes) => boxes.filter((b) => b.hasAttribute('checked') || b.checked).length === boxes.length);
+    if (allShown) assert.equal(Number(before[0]), sumOfCells, 'with every location shown, the total is the sum of the cells');
+    else assert.ok(Number(before[0]) >= sumOfCells, 'hidden locations still count in the total');
+    const checkbox = app().locator('s-checkbox[label="Warehouse"]').first();
+    await checkbox.evaluate((el) => el.click());
+    await page.waitForTimeout(1_500);
+    assert.equal(await app().locator('thead th', { hasText: /^Warehouse$/ }).count(), 0, 'the Warehouse column is gone');
+    assert.deepEqual(await totals(), before, 'the totals did not change');
+    await checkbox.evaluate((el) => el.click()); // put it back (the choice is remembered per browser)
+    await page.waitForTimeout(1_000);
+  });
+
+  it('pins the same way in the Settings table', async () => {
+    await open('settings');
+    await app().locator('summary', { hasText: 'Tracked products' }).evaluate((el) => (el.parentElement.open = true));
+    await app().waitForSelector('.inv-scroll', { state: 'attached', timeout: 60_000 });
+    const m = await measure(300, 300);
+    assert.ok(Math.abs(m.headerGap) <= 1, `header stays at the top (gap ${m.headerGap})`);
+    if (m.scrollable.x) assert.ok(Math.abs(m.productGap) <= 1, `Product stays at the left (gap ${m.productGap})`);
   });
 });
