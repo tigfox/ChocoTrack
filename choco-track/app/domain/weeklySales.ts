@@ -10,6 +10,8 @@ export interface WeeklySalesInput {
   readonly sales: SalesMap;
   readonly settings: Pick<PredictiveSettings, 'lookbackWeeks' | 'minHistoryWeeks'>;
   readonly now: Date;
+  /** When the orders read was cut off: the weeks it covered. Averages use this when it is shorter than the history. */
+  readonly coveredWeeks?: number;
 }
 
 const sum = (units: Readonly<Record<string, number>> | undefined): number =>
@@ -19,12 +21,12 @@ const sum = (units: Readonly<Record<string, number>> | undefined): number =>
  * Units sold a week for each tracked variant, over every location (like the Total column). Averaged over the lookback, or over
  * the variant's exact age when it is younger; under the minimum history there is no estimate.
  */
-export const weeklySalesByVariant = ({ variants, sales, settings, now }: WeeklySalesInput): WeeklySalesMap =>
+export const weeklySalesByVariant = ({ variants, sales, settings, now, coveredWeeks }: WeeklySalesInput): WeeklySalesMap =>
   Object.fromEntries(
     variants
       .filter((v) => v.untracked !== true)
       .map((v) => {
-        const weeks = historyWeeks(v.createdAt, now, settings.lookbackWeeks);
+        const weeks = Math.min(historyWeeks(v.createdAt, now, settings.lookbackWeeks), coveredWeeks ?? Infinity);
         const estimate = weeks <= 0 || weeks < settings.minHistoryWeeks ? undefined : Math.max(0, sum(sales[v.id])) / weeks;
         return [v.id, estimate] as const;
       }),

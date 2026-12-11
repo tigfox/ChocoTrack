@@ -33,6 +33,13 @@ describe('loadForecasts', () => {
     const client = routedClient({ ...zone, 'query SalesHistory': page() });
     expect(await loadForecasts(client, [variant], on, NOW)).toEqual({ forecasts: { [variant.id]: { [L1]: { weeklyAvg: 10, expected: 8, days: 5 } } } });
   });
+  it('forecasts from the weeks a cut-off read covered, and says so', async () => {
+    const dated = { ...order, createdAt: new Date(NOW.getTime() - 14 * 86_400_000).toISOString() };
+    const client = routedClient({ ...zone, 'query SalesHistory': () => ({ orders: { nodes: [dated], pageInfo: { hasNextPage: true, endCursor: 'c' } } }) });
+    const result = await loadForecasts(client, [variant], on, NOW);
+    expect(result.forecasts[variant.id]?.[L1]?.weeklyAvg).toBe((40 * 40) / 2); // 40 pages of 40 units over 2 weeks
+    expect(result.note).toMatch(/14 days/);
+  });
   it('says so when the orders read may be short', async () => {
     const client = routedClient({ ...zone, 'query SalesHistory': page(true) });
     const result = await loadForecasts(client, [variant], on, NOW);

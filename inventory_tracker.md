@@ -249,7 +249,7 @@ Plan and decisions: [`predict_sales_button.md`](predict_sales_button.md). A **Pr
 - **When it reads:** only when pressed (an orders read is the expensive part), behind a "working" dialog that closes itself. The numbers stay until **Refresh**, which clears them. It is its own request (`loadWeeklySales`), separate from Suggest transfers.
 - **Failures:** if orders cannot be read (for example `read_orders` is not approved yet on production) a warning banner says so and the table is unchanged. More than 1,000 orders in the window, or simulated sales (dev app), show an info banner.
 - **Layout:** the Total column is 72px wide now (was 56px) so the line fits; Product stays 220px.
-- **Same limits as Predictive Inventory** (see `predictive_inventory.md`, Known limitations).
+- **Same limits as Predictive Inventory** (see `predictive_inventory.md`, Known limitations). A read cut off at 1,000 orders is averaged over the days it covered, and only shipped or partly shipped orders are read.
 
 ## Future development (planned, not started)
 

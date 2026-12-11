@@ -54,6 +54,16 @@ export const historyWeeks = (createdAt: string | undefined, now: Date, lookbackW
   return Math.max(0, Math.min(lookbackWeeks, (now.getTime() - created) / WEEK_MS));
 };
 
+/**
+ * Weeks of sales a cut-off orders read covered: from the oldest order it read to now. Undefined when the read was complete
+ * (or the date is unusable), meaning the whole lookback was read.
+ */
+export const coveredWeeks = (coveredSince: string | undefined, now: Date): number | undefined => {
+  if (coveredSince === undefined) return undefined;
+  const since = Date.parse(coveredSince);
+  return Number.isNaN(since) ? undefined : Math.max(0, (now.getTime() - since) / WEEK_MS);
+};
+
 export interface ForecastInput {
   readonly units: number;
   readonly weeks: number;
@@ -76,15 +86,17 @@ export interface BuildInput {
   readonly now: Date;
   /** Days to the restock day (see `daysUntil`). */
   readonly days: number;
+  /** When the orders read was cut off: the weeks it covered. Averages use this when it is shorter than the history. */
+  readonly coveredWeeks?: number;
 }
 
 /** Forecasts for every tracked variant at every enabled location where it has a target. */
-export const buildForecasts = ({ variants, sales, settings, now, days }: BuildInput): ForecastMap =>
+export const buildForecasts = ({ variants, sales, settings, now, days, coveredWeeks: covered }: BuildInput): ForecastMap =>
   Object.fromEntries(
     variants
       .filter((v) => v.untracked !== true)
       .flatMap((v) => {
-        const weeks = historyWeeks(v.createdAt, now, settings.lookbackWeeks);
+        const weeks = Math.min(historyWeeks(v.createdAt, now, settings.lookbackWeeks), covered ?? Infinity);
         const byLocation = settings.enabledLocationIds.flatMap((locationId) => {
           const forecast = v.targets[locationId] && forecastFor({ units: sales[v.id]?.[locationId] ?? 0, weeks, days, settings });
           return forecast ? [[locationId, forecast] as const] : [];
