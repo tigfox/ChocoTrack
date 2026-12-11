@@ -28,10 +28,25 @@ describe('loadWeeklySales', () => {
     const out = await loadWeeklySales(client, [variant], { ...DEFAULT_PREDICTIVE, lookbackWeeks: 8 }, NOW);
     expect(out.weekly[variant.id]).toBe(4);
   });
+  it('averages a cut-off read over the days it covered, and says so', async () => {
+    // every page carries 32 units, 200 pages (the safety ceiling); the oldest order read is 14 days back, so 2 weeks were covered
+    const dated = { ...order, createdAt: new Date(NOW.getTime() - 14 * 86_400_000).toISOString() };
+    const client = routedClient({ 'query SalesHistory': () => ({ orders: { nodes: [dated], pageInfo: { hasNextPage: true, endCursor: 'c' } } }) });
+    const out = await loadWeeklySales(client, [variant], DEFAULT_PREDICTIVE, NOW);
+    expect(out.weekly[variant.id]).toBe((200 * 32) / 2);
+    expect(out.note).toMatch(/14 days/);
+  });
   it('says so when the orders read may be short', async () => {
     const out = await loadWeeklySales(routedClient({ 'query SalesHistory': page(true) }), [variant], DEFAULT_PREDICTIVE, NOW);
-    expect(out.note).toMatch(/most recent orders/);
+    expect(out.note).toMatch(/could not read the whole period/);
     expect(Object.keys(out.weekly)).toEqual([variant.id]);
+  });
+  it('says when Shopify slowed a complete read', async () => {
+    let n = 0;
+    const client = routedClient({ 'query SalesHistory': () => (++n === 1 ? new ShopifyApiError('Throttled') : page()) });
+    const out = await loadWeeklySales(client, [variant], DEFAULT_PREDICTIVE, NOW, undefined, { sleep: async () => undefined });
+    expect(out.note).toMatch(/rate limit slowed the order read/);
+    expect(out.weekly[variant.id]).toBe(8);
   });
   it('gives no numbers, with a message, when sales cannot be read', async () => {
     const client = routedClient({ 'query SalesHistory': new ShopifyApiError('Access denied for orders field') });

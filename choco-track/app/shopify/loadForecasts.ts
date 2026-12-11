@@ -1,9 +1,10 @@
-import { buildForecasts, daysUntil, type ForecastMap } from '../domain/forecast';
+import { buildForecasts, coveredWeeks, daysUntil, type ForecastMap } from '../domain/forecast';
 import type { PredictiveSettings } from '../domain/predictive';
 import { simulatedSales, withoutAge, type SimulationSettings } from '../domain/simulation';
 import type { TrackedVariant } from '../domain/tracking';
 import type { GraphqlClient } from './client';
-import { loadSales } from './salesHistory';
+import { loadSales, type ReadClock } from './salesHistory';
+import { salesReadNote } from './salesReadNote';
 import { loadTimeZone } from './shopTimeZone';
 
 export interface ForecastResult {
@@ -14,7 +15,6 @@ export interface ForecastResult {
 
 const SIMULATING = 'Simulated sales are on (dev app only): these quantities come from the rates set on the Settings page, not from real orders.';
 const NOT_USED = 'Predictive Inventory is on, but sales history could not be read, so transfers use the plain minimums and maximums.';
-const MAY_BE_SHORT = 'Predictive Inventory read only the most recent orders (the read stops at 1,000), so expected sales may be lower than they really are.';
 
 /**
  * Forecasts for the locations where Predictive Inventory is on. Reads nothing when it is off everywhere. A failure to read
@@ -27,13 +27,15 @@ export const loadForecasts = async (
   now: Date,
   /** Passed only where simulation is available. When it is enabled, it replaces the sales read and writes nothing. */
   simulation?: SimulationSettings,
+  /** Replaces the waiting and the clock in tests. */
+  readClock?: ReadClock,
 ): Promise<ForecastResult> => {
   if (settings.enabledLocationIds.length === 0 || variants.length === 0) return { forecasts: {} };
   const simulating = simulation?.enabled === true;
   // The time zone and the orders are independent reads, so they go together.
   const [zone, result] = await Promise.all([
     loadTimeZone(client),
-    simulating ? Promise.resolve(undefined) : loadSales(client, { now, weeks: settings.lookbackWeeks }),
+    simulating ? Promise.resolve(undefined) : loadSales(client, { now, weeks: settings.lookbackWeeks }, readClock),
   ]);
   const days = daysUntil(now, settings.restockDay, zone);
   if (simulation && simulating) {
@@ -42,5 +44,10 @@ export const loadForecasts = async (
   }
   if (!result) return { forecasts: {} };
   if (!result.ok) return { forecasts: {}, note: `${NOT_USED} ${result.message}` };
-  return { forecasts: buildForecasts({ variants, sales: result.sales, settings, now, days }), ...(result.truncated ? { note: MAY_BE_SHORT } : {}) };
+  const covered = coveredWeeks(result.coveredSince, now);
+  const note = salesReadNote(result, 'Predictive Inventory', covered === undefined ? undefined : covered * 7);
+  return {
+    forecasts: buildForecasts({ variants, sales: result.sales, settings, now, days, ...(covered !== undefined ? { coveredWeeks: covered } : {}) }),
+    ...(note ? { note } : {}),
+  };
 };
