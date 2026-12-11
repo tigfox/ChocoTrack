@@ -62,8 +62,9 @@ describe('loadSales', () => {
     });
     const result = await loadSales(client, { now: NOW, weeks: 4 });
     expect(result).toEqual({ ok: true, sales: { [V1]: { [L1]: 5 } }, truncated: false });
+    expect(result).not.toHaveProperty('coveredSince');
     expect(client.calls).toHaveLength(2);
-    expect(client.calls[0]?.variables?.query).toBe('created_at:>=2026-11-01T12:00:00.000Z');
+    expect(client.calls[0]?.variables?.query).toBe('created_at:>=2026-11-01T12:00:00.000Z AND (fulfillment_status:shipped OR fulfillment_status:partial)');
     expect(client.calls[1]?.variables?.after).toBe('c1');
   });
   it('asks for the newest orders first, so a read that stops early keeps the most recent', async () => {
@@ -76,6 +77,29 @@ describe('loadSales', () => {
     const result = await loadSales(client, { now: NOW, weeks: 4 });
     expect(result).toMatchObject({ ok: true, truncated: true });
     expect(client.calls.length).toBeLessThanOrEqual(40);
+  });
+  it('only asks for orders that have shipped something (fully or partly), since nothing else counts', async () => {
+    const client = routedClient({ 'query SalesHistory': page([]) });
+    await loadSales(client, { now: NOW, weeks: 4 });
+    expect(String(client.calls[0]?.variables?.query)).toMatch(/fulfillment_status:shipped OR fulfillment_status:partial/);
+  });
+  it('reads when each order was created, so a cut-off read can say how far back it got', async () => {
+    const client = routedClient({ 'query SalesHistory': page([]) });
+    await loadSales(client, { now: NOW, weeks: 4 });
+    expect(client.calls[0]?.query).toMatch(/createdAt/);
+  });
+  it('says how far back a cut-off read got: the oldest order it read', async () => {
+    let n = 0;
+    const client = routedClient({
+      'query SalesHistory': () => page([order({ createdAt: new Date(NOW.getTime() - ++n * 86_400_000).toISOString() })], 'more'),
+    });
+    const result = await loadSales(client, { now: NOW, weeks: 4 });
+    expect(result).toMatchObject({ ok: true, truncated: true });
+    expect(result.ok && result.coveredSince).toBe(new Date(NOW.getTime() - 40 * 86_400_000).toISOString());
+  });
+  it('has no coveredSince for a cut-off read whose orders carry no date', async () => {
+    const result = await loadSales(routedClient({ 'query SalesHistory': () => page([order()], 'more') }), { now: NOW, weeks: 4 });
+    expect(result.ok && result.coveredSince).toBeUndefined();
   });
   it('reports a missing permission without throwing', async () => {
     const client = routedClient({ 'query SalesHistory': new ShopifyApiError('Access denied for orders field. Required access: read_orders') });

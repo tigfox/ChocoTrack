@@ -21,6 +21,17 @@ describe('weeklySalesByVariant', () => {
     const out = weeklySalesByVariant({ variants: [variant('a', { createdAt: created })], sales: { a: { L1: 10 } }, settings: S, now: NOW });
     expect(out).toEqual({ a: 5 });
   });
+  it('averages over the weeks a cut-off read covered, when that is shorter than the lookback', () => {
+    const out = weeklySalesByVariant({ variants: [variant('a')], sales: { a: { L1: 30 } }, settings: S, now: NOW, coveredWeeks: 3 });
+    expect(out).toEqual({ a: 10 });
+  });
+  it('ignores a covered span longer than the variant history or the lookback', () => {
+    const out = weeklySalesByVariant({ variants: [variant('a')], sales: { a: { L1: 20 } }, settings: S, now: NOW, coveredWeeks: 9 });
+    expect(out).toEqual({ a: 5 });
+  });
+  it('gives no estimate when the cut-off read covered less than the minimum history', () => {
+    expect(weeklySalesByVariant({ variants: [variant('a')], sales: { a: { L1: 20 } }, settings: S, now: NOW, coveredWeeks: 1 })).toEqual({ a: undefined });
+  });
   it('gives no estimate under the minimum history', () => {
     const created = new Date(NOW.getTime() - 7 * 86_400_000).toISOString(); // 1 week old, minimum is 2
     const out = weeklySalesByVariant({ variants: [variant('a', { createdAt: created })], sales: { a: { L1: 10 } }, settings: S, now: NOW });

@@ -7,12 +7,14 @@ import { friendlyMessage, ShopifyApiError } from './errors';
 const ORDERS_PER_PAGE = 25;
 const MAX_PAGES = 40;
 const LINES_PER_ORDER = 50;
+const SHIPPED_FILTER = '(fulfillment_status:shipped OR fulfillment_status:partial)';
 const WEEK_MS = 7 * 86_400_000;
 
 const SALES_QUERY = `#graphql
   query SalesHistory($query: String!, $after: String) {
     orders(first: ${ORDERS_PER_PAGE}, after: $after, query: $query, sortKey: CREATED_AT, reverse: true) {
       nodes {
+        createdAt
         cancelledAt
         fulfillments {
           status
@@ -33,6 +35,8 @@ interface VariantRef {
 }
 
 export interface OrderNode {
+  /** When the order was created; used to say how far back a cut-off read got. */
+  readonly createdAt?: string;
   readonly cancelledAt: string | null;
   readonly fulfillments: ReadonlyArray<{
     readonly status: string;
@@ -102,8 +106,21 @@ export const tallySales = (orders: readonly OrderNode[]): SalesMap => {
   return net;
 };
 
+/** The earliest creation time among the orders, or undefined when none carries a usable one. */
+const oldestCreatedAt = (orders: readonly OrderNode[]): string | undefined => {
+  const times = orders.flatMap((o) => (o.createdAt && !Number.isNaN(Date.parse(o.createdAt)) ? [Date.parse(o.createdAt)] : []));
+  return times.length === 0 ? undefined : new Date(Math.min(...times)).toISOString();
+};
+
 export type SalesResult =
-  | { readonly ok: true; readonly sales: SalesMap; /** The page limit was reached, so counts may be short. */ readonly truncated: boolean }
+  | {
+      readonly ok: true;
+      readonly sales: SalesMap;
+      /** The page limit was reached, so counts may be short. */
+      readonly truncated: boolean;
+      /** When truncated: the creation time of the oldest order read, so averages can use the time actually covered. */
+      readonly coveredSince?: string;
+    }
   | { readonly ok: false; readonly message: string };
 
 export interface SalesWindow {
@@ -114,7 +131,8 @@ export interface SalesWindow {
 /** Reads the orders of the lookback window and totals them. Never throws: a failure leaves transfers on the plain maximums. */
 export const loadSales = async (client: GraphqlClient, { now, weeks }: SalesWindow): Promise<SalesResult> => {
   const since = new Date(now.getTime() - weeks * WEEK_MS).toISOString();
-  const query = `created_at:>=${since}`;
+  // Only orders that have shipped something can add to a sale (fully or partly); unfulfilled ones are most of a busy store's open orders.
+  const query = `created_at:>=${since} AND ${SHIPPED_FILTER}`;
   try {
     const readPage = async (after: string | null, page: number, found: readonly OrderNode[]): Promise<{ orders: readonly OrderNode[]; truncated: boolean }> => {
       const data = await client<OrdersPage>(SALES_QUERY, { query, after });
@@ -124,7 +142,8 @@ export const loadSales = async (client: GraphqlClient, { now, weeks }: SalesWind
       return page < MAX_PAGES ? readPage(endCursor, page + 1, orders) : { orders, truncated: true };
     };
     const { orders, truncated } = await readPage(null, 1, []);
-    return { ok: true, sales: tallySales(orders), truncated };
+    const coveredSince = truncated ? oldestCreatedAt(orders) : undefined;
+    return { ok: true, sales: tallySales(orders), truncated, ...(coveredSince ? { coveredSince } : {}) };
   } catch (err) {
     logError('sales history could not be read', err);
     return { ok: false, message: err instanceof ShopifyApiError ? friendlyMessage(err) : 'Sales history could not be read.' };
