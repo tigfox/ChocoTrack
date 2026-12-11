@@ -37,14 +37,21 @@ describe('loadForecasts', () => {
     const dated = { ...order, createdAt: new Date(NOW.getTime() - 14 * 86_400_000).toISOString() };
     const client = routedClient({ ...zone, 'query SalesHistory': () => ({ orders: { nodes: [dated], pageInfo: { hasNextPage: true, endCursor: 'c' } } }) });
     const result = await loadForecasts(client, [variant], on, NOW);
-    expect(result.forecasts[variant.id]?.[L1]?.weeklyAvg).toBe((40 * 40) / 2); // 40 pages of 40 units over 2 weeks
+    expect(result.forecasts[variant.id]?.[L1]?.weeklyAvg).toBe((200 * 40) / 2); // 200 pages (the safety ceiling) of 40 units over 2 weeks
     expect(result.note).toMatch(/14 days/);
   });
   it('says so when the orders read may be short', async () => {
     const client = routedClient({ ...zone, 'query SalesHistory': page(true) });
     const result = await loadForecasts(client, [variant], on, NOW);
-    expect(result.note).toMatch(/most recent orders/);
+    expect(result.note).toMatch(/could not read the whole period/);
     expect(Object.keys(result.forecasts)).toHaveLength(1);
+  });
+  it('says when Shopify slowed a complete read', async () => {
+    let n = 0;
+    const client = routedClient({ ...zone, 'query SalesHistory': () => (++n === 1 ? new ShopifyApiError('Throttled') : page()) });
+    const result = await loadForecasts(client, [variant], on, NOW, undefined, { sleep: async () => undefined });
+    expect(result.note).toMatch(/rate limit slowed the order read/);
+    expect(result.forecasts[variant.id]?.[L1]?.weeklyAvg).toBe(10);
   });
   it('falls back to no forecasts, with a note, when sales cannot be read', async () => {
     const client = routedClient({ ...zone, 'query SalesHistory': new ShopifyApiError('Access denied for orders field') });

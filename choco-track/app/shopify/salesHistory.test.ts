@@ -72,12 +72,6 @@ describe('loadSales', () => {
     await loadSales(client, { now: NOW, weeks: 4 });
     expect(client.calls[0]?.query).toMatch(/sortKey: CREATED_AT, reverse: true/);
   });
-  it('stops at the page limit and says the count may be short', async () => {
-    const client = routedClient({ 'query SalesHistory': () => page([order({ fulfillments: [fulfillment(L1, [[V1, 1]])] })], 'more') });
-    const result = await loadSales(client, { now: NOW, weeks: 4 });
-    expect(result).toMatchObject({ ok: true, truncated: true });
-    expect(client.calls.length).toBeLessThanOrEqual(40);
-  });
   it('only asks for orders that have shipped something (fully or partly), since nothing else counts', async () => {
     const client = routedClient({ 'query SalesHistory': page([]) });
     await loadSales(client, { now: NOW, weeks: 4 });
@@ -94,8 +88,8 @@ describe('loadSales', () => {
       'query SalesHistory': () => page([order({ createdAt: new Date(NOW.getTime() - ++n * 86_400_000).toISOString() })], 'more'),
     });
     const result = await loadSales(client, { now: NOW, weeks: 4 });
-    expect(result).toMatchObject({ ok: true, truncated: true });
-    expect(result.ok && result.coveredSince).toBe(new Date(NOW.getTime() - 40 * 86_400_000).toISOString());
+    expect(result).toMatchObject({ ok: true, truncated: true, stopped: 'pages' });
+    expect(result.ok && result.coveredSince).toBe(new Date(NOW.getTime() - client.calls.length * 86_400_000).toISOString());
   });
   it('has no coveredSince for a cut-off read whose orders carry no date', async () => {
     const result = await loadSales(routedClient({ 'query SalesHistory': () => page([order()], 'more') }), { now: NOW, weeks: 4 });
@@ -110,5 +104,85 @@ describe('loadSales', () => {
   it('reports any other failure without throwing', async () => {
     const client = routedClient({ 'query SalesHistory': new Error('boom') });
     expect(await loadSales(client, { now: NOW, weeks: 4 })).toMatchObject({ ok: false });
+  });
+});
+
+describe('loadSales reads the whole period', () => {
+  const sleeper = () => {
+    const waits: number[] = [];
+    return { waits, sleep: async (ms: number) => void waits.push(ms) };
+  };
+  const throttled = () => new ShopifyApiError('Throttled', [{ message: 'Throttled', extensions: { code: 'THROTTLED' } }]);
+
+  it('keeps reading until Shopify has no more pages, however many (no 1,000-order cut-off)', async () => {
+    let n = 0;
+    const client = routedClient({
+      'query SalesHistory': () => {
+        n += 1;
+        return page([order({ fulfillments: [fulfillment(L1, [[V1, 1]])] })], n < 120 ? `c${n}` : undefined);
+      },
+    });
+    const result = await loadSales(client, { now: NOW, weeks: 8 });
+    expect(result).toEqual({ ok: true, sales: { [V1]: { [L1]: 120 } }, truncated: false });
+    expect(client.calls).toHaveLength(120);
+  });
+  it('asks for 100 orders a page', async () => {
+    const client = routedClient({ 'query SalesHistory': page([]) });
+    await loadSales(client, { now: NOW, weeks: 4 });
+    expect(client.calls[0]?.query).toMatch(/first: 100/);
+  });
+  it('waits and tries again when Shopify says it is throttling, and reports how long it was slowed', async () => {
+    const { waits, sleep } = sleeper();
+    let attempts = 0;
+    const client = routedClient({
+      'query SalesHistory': () => (++attempts <= 2 ? throttled() : page([order({ fulfillments: [fulfillment(L1, [[V1, 4]])] })])),
+    });
+    const result = await loadSales(client, { now: NOW, weeks: 4 }, { sleep });
+    expect(result).toEqual({ ok: true, sales: { [V1]: { [L1]: 4 } }, truncated: false, slowedMs: 6000 });
+    expect(waits).toEqual([2000, 4000]);
+  });
+  it('recognises throttling by message too', async () => {
+    const { sleep } = sleeper();
+    let attempts = 0;
+    const client = routedClient({ 'query SalesHistory': () => (++attempts === 1 ? new ShopifyApiError('Throttled') : page([])) });
+    expect(await loadSales(client, { now: NOW, weeks: 4 }, { sleep })).toMatchObject({ ok: true, slowedMs: 2000 });
+  });
+  it('does not retry other failures', async () => {
+    const { waits, sleep } = sleeper();
+    const client = routedClient({ 'query SalesHistory': new ShopifyApiError('Access denied for orders field. Required access: read_orders') });
+    expect(await loadSales(client, { now: NOW, weeks: 4 }, { sleep })).toMatchObject({ ok: false });
+    expect(client.calls).toHaveLength(1);
+    expect(waits).toEqual([]);
+  });
+  it('fails when the very first page stays throttled', async () => {
+    const { sleep } = sleeper();
+    const client = routedClient({ 'query SalesHistory': () => throttled() });
+    const result = await loadSales(client, { now: NOW, weeks: 4 }, { sleep });
+    expect(result).toMatchObject({ ok: false, message: expect.stringMatching(/rate limit|busy/i) });
+    expect(client.calls.length).toBeGreaterThan(1);
+  });
+  it('keeps what it read when a later page stays throttled, and says Shopify stopped it', async () => {
+    const { sleep } = sleeper();
+    let n = 0;
+    const client = routedClient({
+      'query SalesHistory': () => (++n === 1 ? page([order({ createdAt: '2026-11-20T00:00:00Z', fulfillments: [fulfillment(L1, [[V1, 2]])] })], 'c1') : throttled()),
+    });
+    const result = await loadSales(client, { now: NOW, weeks: 4 }, { sleep });
+    expect(result).toMatchObject({ ok: true, sales: { [V1]: { [L1]: 2 } }, truncated: true, stopped: 'throttled', coveredSince: '2026-11-20T00:00:00.000Z' });
+    expect(result.ok && result.slowedMs).toBeGreaterThan(0);
+  });
+  it('stops at a time limit and says so', async () => {
+    let t = 0;
+    const client = routedClient({ 'query SalesHistory': () => page([order({ createdAt: '2026-11-25T00:00:00Z' })], 'more') });
+    const result = await loadSales(client, { now: NOW, weeks: 4 }, { clock: () => (t += 20_000) });
+    expect(result).toMatchObject({ ok: true, truncated: true, stopped: 'time', coveredSince: '2026-11-25T00:00:00.000Z' });
+    expect(client.calls.length).toBeGreaterThan(1);
+    expect(client.calls.length).toBeLessThan(10);
+  });
+  it('has a page ceiling as a safety valve against a cursor that never ends', async () => {
+    const client = routedClient({ 'query SalesHistory': () => page([order()], 'more') });
+    const result = await loadSales(client, { now: NOW, weeks: 4 });
+    expect(result).toMatchObject({ ok: true, truncated: true, stopped: 'pages' });
+    expect(client.calls).toHaveLength(200);
   });
 });
