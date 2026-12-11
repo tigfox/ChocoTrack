@@ -18,7 +18,7 @@ On the Inventory page, before anyone creates a transfer, let the store team pres
 
 ## What already exists (reuse, do not rebuild)
 
-- `shopify/salesHistory.ts` `loadSales(client, { now, weeks })` returns `variantId -> locationId -> units` over the lookback, fulfilled orders credited to the shipping location, minus restocked returns, newest first, capped at 1,000 orders (`truncated`). Needs `read_orders` (dev app has it; production does not yet).
+- `shopify/salesHistory.ts` `loadSales(client, { now, weeks })` returns `variantId -> locationId -> units` over the lookback, fulfilled orders credited to the shipping location, minus restocked returns, newest first; reads the whole window (the 1,000-order cap was removed 2026-12-10; a read that stops early is flagged `truncated`). Needs `read_orders` (dev app has it; production does not yet).
 - `domain/forecast.ts` `historyWeeks` and the exact-age rule; `domain/predictive.ts` settings (`lookbackWeeks`, `minHistoryWeeks`).
 - `domain/simulation.ts` `simulatedSales` (dev app only, `SIMULATE_SALES=1`): lets the dev store show numbers though it has 0 real orders.
 - `lib/requestForecasts.ts` as the pattern for a client call that never throws and returns a note on failure; `lib/handleInventory.ts` intent switch.
@@ -30,7 +30,7 @@ On the Inventory page, before anyone creates a transfer, let the store team pres
 `weeklySalesByVariant({ variants, sales, settings, now })` returns `Readonly<Record<variantId, number | undefined>>`: sums each variant's units across **all** locations, divides by `historyWeeks(createdAt, now, lookbackWeeks)`, and returns `undefined` when `historyWeeks < minHistoryWeeks`. Untracked variants are skipped. Plus `formatWeekly(value)` for the label (`≈12/wk`, `<1/wk`, `0/wk`, `-`). Immutable, no I/O. (Rounding: `Math.round`; a value in (0, 0.5) is `<1/wk`.)
 
 **Server:**
-- `shopify/loadWeeklySales.ts`: loads settings (lookback, min history; defaults apply when Predictive is off or never configured), tracked variants, then `loadSales` (or `simulatedSales` when simulating, with the same "Simulated sales" note), then `weeklySalesByVariant`. Returns `{ weekly, note? }`. Never throws; a failed read returns the message, a `truncated` read returns the "most recent 1,000 orders" note. Does **not** require Predictive Inventory to be switched on anywhere.
+- `shopify/loadWeeklySales.ts`: loads settings (lookback, min history; defaults apply when Predictive is off or never configured), tracked variants, then `loadSales` (or `simulatedSales` when simulating, with the same "Simulated sales" note), then `weeklySalesByVariant`. Returns `{ weekly, note? }`. Never throws; a failed read returns the message, a stopped or throttled read returns a note saying why and how many days it covered. Does **not** require Predictive Inventory to be switched on anywhere.
 - `lib/handleInventory.ts`: new intent `loadWeeklySales`, response fields `weeklySales` and `weeklySalesNote`. Validated like the other intents. Gated like Suggest transfers is: nothing is read until the person presses the button.
 
 **Client:**
@@ -72,7 +72,7 @@ On the Inventory page, before anyone creates a transfer, let the store team pres
 
 ## Risks and accepted limits
 
-- **Same limits as Predictive Inventory:** sales are windowed by order creation date but counted when fulfilled; 1,000 most recent orders per read (note shown); a fulfillment or refund with over 50 lines is cut at 50 silently; orders reach back about 60 days, so lookback stays capped at 8 weeks.
+- **Same limits as Predictive Inventory:** sales are windowed by order creation date but counted when fulfilled; the whole window is read, with a 90 second / 20,000 order safety stop and retries when Shopify throttles (note shown); a fulfillment or refund with over 50 lines is cut at 50 silently; orders reach back about 60 days, so lookback stays capped at 8 weeks.
 - **Cost:** one orders read per press. Mitigated by "only when asked", keeping it until Refresh, and a disabled button while loading (no double presses).
 - **Total column width** grows by about 16px; the pinned layout (Product 220px + Total) is covered by existing browser tests, which must be updated, not weakened.
 - **Meaning drift:** the Total count is current stock but the estimate is a past average. The tooltip and the `/wk` suffix make that explicit; it is not a stock-out forecast (that is Suggest transfers).
