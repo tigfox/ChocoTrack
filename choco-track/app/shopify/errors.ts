@@ -39,6 +39,15 @@ export const STALE_TARGETS_MESSAGE = 'Someone else changed these targets. Reload
 export const MISSING_PERMISSION_MESSAGE =
   'The app needs a permission it has not been granted yet. Reopen the app from Shopify and approve the update, then try again.';
 
+/** Shopify is rate limiting: its GraphQL bucket is empty, so the same call works again after a short wait. */
+export const isThrottled = (err: unknown): boolean => {
+  if (!(err instanceof ShopifyApiError)) return false;
+  if (/throttled|too many requests/i.test(err.message)) return true;
+  return Array.isArray(err.details) && err.details.some((d) => (d as { extensions?: { code?: string } } | null)?.extensions?.code === 'THROTTLED');
+};
+
+export const THROTTLED_MESSAGE = "Shopify is limiting how fast the app can read right now (the store is busy). Please try again in a minute.";
+
 const isPermissionError = (message: string): boolean => /access denied|access scope/i.test(message);
 
 /** A message safe to show in the admin UI. */
@@ -47,6 +56,7 @@ export const friendlyMessage = (err: unknown): string => {
     if (err.isStale) return STALE_STOCK_MESSAGE;
     return err.isStaleObject ? STALE_TARGETS_MESSAGE : err.errors.map((e) => e.message).join(' ');
   }
+  if (isThrottled(err)) return THROTTLED_MESSAGE;
   if (err instanceof ShopifyApiError && isPermissionError(err.message)) return MISSING_PERMISSION_MESSAGE;
   if (err instanceof ShopifyApiError) return 'Shopify could not be reached or rejected the request. Please try again.';
   return 'Something went wrong. Please try again.';

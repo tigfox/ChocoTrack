@@ -1,11 +1,19 @@
 import type { SalesMap } from '../domain/forecast';
 import { logError } from '../lib/logError';
 import type { GraphqlClient } from './client';
-import { friendlyMessage, ShopifyApiError } from './errors';
+import { friendlyMessage, isThrottled, ShopifyApiError } from './errors';
 
-/** Orders per page and pages per read: at most 1,000 orders, which a small store does not reach in 8 weeks. */
-const ORDERS_PER_PAGE = 25;
-const MAX_PAGES = 40;
+/**
+ * The read follows Shopify's pages until the lookback window is covered. Two safety valves only stop a read that is not ending
+ * (a cursor that never runs out, or a store so large the answer would take minutes); they say so rather than hiding it.
+ */
+const ORDERS_PER_PAGE = 100;
+const MAX_PAGES = 200;
+const DEADLINE_MS = 90_000;
+/** What the safety valves allow, for the notes that explain a stopped read. */
+export const READ_LIMITS = { maxOrders: ORDERS_PER_PAGE * MAX_PAGES, seconds: DEADLINE_MS / 1000 } as const;
+/** Waits before each retry when Shopify throttles (its GraphQL cost bucket is empty); after the last one the read gives up. */
+const RETRY_WAITS_MS = [2000, 4000, 8000, 16_000, 30_000];
 const LINES_PER_ORDER = 50;
 const SHIPPED_FILTER = '(fulfillment_status:shipped OR fulfillment_status:partial)';
 const WEEK_MS = 7 * 86_400_000;
@@ -93,7 +101,7 @@ const returned = (order: OrderNode): readonly Entry[] =>
   );
 
 /**
- * Units sold per variant and location (newest orders first, so a read that stops at the page limit keeps the most recent). A sale counts when a successful fulfillment ships it, at the location it shipped from.
+ * Units sold per variant and location (newest orders first, so a read that stops early keeps the most recent). A sale counts when a successful fulfillment ships it, at the location it shipped from.
  * Cancelled orders are skipped; returns of shipped goods are subtracted where they were restocked, never taking a count below zero.
  * A return where nothing was sold is ignored.
  */
@@ -112,14 +120,20 @@ const oldestCreatedAt = (orders: readonly OrderNode[]): string | undefined => {
   return times.length === 0 ? undefined : new Date(Math.min(...times)).toISOString();
 };
 
+/** Why a read stopped before the end of the window: its time limit, its page ceiling, or Shopify's throttling that did not clear. */
+export type StopReason = 'time' | 'pages' | 'throttled';
+
 export type SalesResult =
   | {
       readonly ok: true;
       readonly sales: SalesMap;
-      /** The page limit was reached, so counts may be short. */
+      /** The read stopped early, so counts may be short. */
       readonly truncated: boolean;
+      readonly stopped?: StopReason;
       /** When truncated: the creation time of the oldest order read, so averages can use the time actually covered. */
       readonly coveredSince?: string;
+      /** Milliseconds spent waiting because Shopify throttled the read. Absent when it did not. */
+      readonly slowedMs?: number;
     }
   | { readonly ok: false; readonly message: string };
 
@@ -128,22 +142,69 @@ export interface SalesWindow {
   readonly weeks: number;
 }
 
-/** Reads the orders of the lookback window and totals them. Never throws: a failure leaves transfers on the plain maximums. */
-export const loadSales = async (client: GraphqlClient, { now, weeks }: SalesWindow): Promise<SalesResult> => {
+/** Replaceable in tests. */
+export interface ReadClock {
+  readonly sleep?: (ms: number) => Promise<void>;
+  readonly clock?: () => number;
+}
+
+const realSleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+type PageRead = { readonly kind: 'page'; readonly data: OrdersPage; readonly waitedMs: number } | { readonly kind: 'throttled'; readonly waitedMs: number };
+
+/** One page, waiting and trying again while Shopify throttles. Other errors are thrown. */
+const readPage = async (client: GraphqlClient, variables: Record<string, unknown>, sleep: (ms: number) => Promise<void>, attempt = 0, waitedMs = 0): Promise<PageRead> => {
+  try {
+    return { kind: 'page', data: await client<OrdersPage>(SALES_QUERY, variables), waitedMs };
+  } catch (err) {
+    if (!isThrottled(err)) throw err;
+    const wait = RETRY_WAITS_MS[attempt];
+    if (wait === undefined) return { kind: 'throttled', waitedMs };
+    await sleep(wait);
+    return readPage(client, variables, sleep, attempt + 1, waitedMs + wait);
+  }
+};
+
+interface Progress {
+  readonly orders: readonly OrderNode[];
+  readonly slowedMs: number;
+  readonly stopped?: StopReason;
+}
+
+/**
+ * Reads the orders of the lookback window and totals them. Never throws: a failure leaves transfers on the plain maximums.
+ * A read that Shopify throttles waits and carries on; one that has to stop early keeps what it read and says why.
+ */
+export const loadSales = async (client: GraphqlClient, { now, weeks }: SalesWindow, { sleep = realSleep, clock = Date.now }: ReadClock = {}): Promise<SalesResult> => {
   const since = new Date(now.getTime() - weeks * WEEK_MS).toISOString();
   // Only orders that have shipped something can add to a sale (fully or partly); unfulfilled ones are most of a busy store's open orders.
   const query = `created_at:>=${since} AND ${SHIPPED_FILTER}`;
+  const startedAt = clock();
   try {
-    const readPage = async (after: string | null, page: number, found: readonly OrderNode[]): Promise<{ orders: readonly OrderNode[]; truncated: boolean }> => {
-      const data = await client<OrdersPage>(SALES_QUERY, { query, after });
-      const orders = [...found, ...data.orders.nodes];
-      const { hasNextPage, endCursor } = data.orders.pageInfo;
-      if (!hasNextPage) return { orders, truncated: false };
-      return page < MAX_PAGES ? readPage(endCursor, page + 1, orders) : { orders, truncated: true };
+    const readFrom = async (after: string | null, page: number, so: Progress): Promise<Progress> => {
+      const read = await readPage(client, { query, after }, sleep);
+      const slowedMs = so.slowedMs + read.waitedMs;
+      if (read.kind === 'throttled') {
+        if (page === 1) throw new ShopifyApiError('Throttled', [{ extensions: { code: 'THROTTLED' } }]);
+        return { orders: so.orders, slowedMs, stopped: 'throttled' };
+      }
+      const orders = [...so.orders, ...read.data.orders.nodes];
+      const { hasNextPage, endCursor } = read.data.orders.pageInfo;
+      if (!hasNextPage) return { orders, slowedMs };
+      if (page >= MAX_PAGES) return { orders, slowedMs, stopped: 'pages' };
+      if (clock() - startedAt > DEADLINE_MS) return { orders, slowedMs, stopped: 'time' };
+      return readFrom(endCursor, page + 1, { orders, slowedMs });
     };
-    const { orders, truncated } = await readPage(null, 1, []);
-    const coveredSince = truncated ? oldestCreatedAt(orders) : undefined;
-    return { ok: true, sales: tallySales(orders), truncated, ...(coveredSince ? { coveredSince } : {}) };
+    const { orders, slowedMs, stopped } = await readFrom(null, 1, { orders: [], slowedMs: 0 });
+    const coveredSince = stopped ? oldestCreatedAt(orders) : undefined;
+    return {
+      ok: true,
+      sales: tallySales(orders),
+      truncated: stopped !== undefined,
+      ...(stopped ? { stopped } : {}),
+      ...(coveredSince ? { coveredSince } : {}),
+      ...(slowedMs > 0 ? { slowedMs } : {}),
+    };
   } catch (err) {
     logError('sales history could not be read', err);
     return { ok: false, message: err instanceof ShopifyApiError ? friendlyMessage(err) : 'Sales history could not be read.' };
