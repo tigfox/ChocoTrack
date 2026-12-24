@@ -1,6 +1,6 @@
 # Sampler Builder - Development Plan
 
-> **Removed (2026-12-23): Assemble, Disassemble and the Sampler Kits settings.** The app is now Inventory (alerts, targets, transfers, Pack Size groups, Predictive Inventory, setup guide) and Settings only. Plan: [`remove_assemble_plan.md`](remove_assemble_plan.md). This file is kept as history and for what still applies: the Hosting, Deploy and Security review sections. Everything below about assembling, kits, the pick list, the box image and the Assemble/Disassemble screens describes code that no longer exists (see git history before PR `chore/remove-assemble-disassemble`).
+> **Removed (2026-12-23): Assemble, Disassemble and the Sampler Kits settings.** The app is now Inventory (alerts, targets, transfers, Pack Size groups, Predictive Inventory, setup guide) and Settings only. Plan: [`remove_assemble_plan.md`](remove_assemble_plan.md). This file is kept as history and for what still applies: the Hosting, Deploy and Security review sections. Everything below about assembling, kits, the pick list, the box image and the Assemble/Disassemble screens describes code that no longer exists (see git history before PR #54).
 >
 > What stayed and what to know:
 > - **Shopify data is untouched.** Products may still carry the `choco-track-kit` tag and the variant metafields `choco_track.kit_size` and `choco_track.category`. The app ignores them and nothing creates them any more (the River Sea importer lost its `--kits` step). They can be deleted in Shopify at any time; no cleanup job exists.

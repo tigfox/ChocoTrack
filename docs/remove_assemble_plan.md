@@ -1,6 +1,6 @@
 # Plan: remove Assemble, Disassemble and the Sampler Kits settings section
 
-Status: **done in PR `chore/remove-assemble-disassemble` (2026-12-23), awaiting review.** The mockup was removed separately in #53. Notes on how the work differed from the plan are at the end.
+Status: **done in PR #54 (2026-12-23), awaiting review.** The mockup was removed separately in #53. Notes on how the work differed from the plan are at the end.
 
 ## Goal
 
