@@ -72,7 +72,7 @@ describe("every documentation page", () => {
     const known = new Set([DOCS_HOME, ...DOC_PAGES.map((p) => p.path)]);
     for (const m of allMarkup.matchAll(/<a\b[^>]*\shref="([^"]+)"/g)) {
       const href = m[1] ?? "";
-      if (/^https:\/\//.test(href)) continue;
+      if (/^(https:\/\/|mailto:)/.test(href)) continue;
       const [path, hash] = href.split("#");
       if (path) expect(known.has(path)).toBe(true);
       if (hash) expect(ids.has(hash)).toBe(true);
@@ -195,5 +195,19 @@ describe("setup page ending", () => {
     const setup = html(Setup, "/docs/setup");
     expect(setup).not.toMatch(/<h2[^>]*>\s*Checklist/);
     expect(setup).not.toContain('id="checklist"');
+  });
+});
+
+describe("overview help box", () => {
+  const overview = html(DocsIndex, "/docs");
+
+  it("ends with a help box that tells prospective users how to get in touch", () => {
+    const text = overview.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+    expect(text.endsWith("If you would like to use ChocoTrack to manage inventory in your Shopify store, please contact chocotrack@franson.nyc")).toBe(true);
+  });
+
+  it("makes the address a mailto link and puts the box after the page list", () => {
+    expect(overview).toContain('<a href="mailto:chocotrack@franson.nyc">chocotrack@franson.nyc</a>');
+    expect(overview.lastIndexOf("</ol>")).toBeLessThan(overview.indexOf("If you would like to use ChocoTrack"));
   });
 });

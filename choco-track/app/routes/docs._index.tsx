@@ -21,6 +21,10 @@ export default function DocsIndex() {
           </li>
         ))}
       </ol>
+      <aside className={styles.note} aria-label="Help">
+        If you would like to use ChocoTrack to manage inventory in your Shopify store, please contact{" "}
+        <a href="mailto:chocotrack@franson.nyc">chocotrack@franson.nyc</a>
+      </aside>
     </>
   );
 }
