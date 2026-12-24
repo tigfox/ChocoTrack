@@ -1,6 +1,6 @@
 # Predict Sales button (plan)
 
-Status: **built 2026-12-10 (W1-W5); dev-app browser run done 2026-12-10 (W6, see below); waiting for review.** Branch: `feat/predict-sales-button`, cut from `main` after the Total column (PR #37) merged.
+Status: **built 2026-12-10 (W1-W5); dev-app browser run done 2026-12-10 (W6, see below); waiting for review.** Branch: `feat/predict-sales-button`, cut from `main` after the Total column (PR #37) merged. **Follow-up planned (2026-12-24): a per-location figure in each cell, see [`predict_sales_per_location.md`](predict_sales_per_location.md).**
 
 ## Goal
 
