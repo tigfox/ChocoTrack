@@ -160,7 +160,10 @@ describe('suggestTransfers', () => {
   it('does not modify its input', () => {
     const frozen = input();
     const deepFreeze = (o: unknown): void => {
-      if (o && typeof o === 'object') Object.values(o).forEach(deepFreeze), Object.freeze(o);
+      if (o && typeof o === 'object') {
+        Object.values(o).forEach(deepFreeze);
+        Object.freeze(o);
+      }
     };
     deepFreeze(frozen);
     expect(() => suggestTransfers(frozen)).not.toThrow();
@@ -262,7 +265,10 @@ describe('suggestTransfers in multiples', () => {
   it('does not modify its input', () => {
     const frozen = input(by5);
     const deepFreeze = (o: unknown): void => {
-      if (o && typeof o === 'object') Object.values(o).forEach(deepFreeze), Object.freeze(o);
+      if (o && typeof o === 'object') {
+        Object.values(o).forEach(deepFreeze);
+        Object.freeze(o);
+      }
     };
     deepFreeze(frozen);
     expect(() => suggestTransfers(frozen)).not.toThrow();
