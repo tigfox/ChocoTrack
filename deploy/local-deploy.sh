@@ -3,18 +3,22 @@
 # This replaced the deploy job of the old GitHub Actions workflow. Run it yourself after a pull request is
 # merged into main:
 #
-#   export DROPLET_HOST=<droplet ip or name>  DROPLET_ADMIN_USER=<admin account>
+#   export DROPLET_HOST=<droplet ip or name>
 #   deploy/local-deploy.sh             check, build, push, ask, deploy
 #   deploy/local-deploy.sh --dry-run   do the guards and the checks, then stop before building anything
 #
 # It refuses unless you are on main with a clean tree that equals origin/main, so what runs in production is
-# exactly reviewed, merged code. One-time setup: docker login ghcr.io with a token that has only write:packages
-# (Docker keeps it in the macOS keychain, never in this repo).
+# exactly reviewed, merged code. It deploys over SSH as the deploy user with a dedicated key that can only run
+# "deploy <sha> <digest>". One-time setup on this Mac:
+#   - docker login ghcr.io with a classic token that has only write:packages (Docker keeps it in its credential store)
+#   - deploy/setup-deploy-key.sh --apply   (creates the key and installs its public half on the Droplet)
+# The key file is $DROPLET_DEPLOY_KEY, default ~/.ssh/chocotrack_deploy.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 IMAGE_REPO=ghcr.io/tigfox/chocotrack
-REMOTE_DEPLOY=/usr/local/lib/chocotrack/deploy.sh
+DEPLOY_KEY="${DROPLET_DEPLOY_KEY:-$HOME/.ssh/chocotrack_deploy}"
+DEPLOY_USER=deploy
 PLATFORM=linux/amd64
 
 die() { printf 'local-deploy: %s\n' "$*" >&2; exit 1; }
@@ -31,9 +35,12 @@ esac
 
 # --- the host: required, never defaulted, and shaped so it cannot be read as an ssh option or a command ---
 : "${DROPLET_HOST:?local-deploy: set DROPLET_HOST to the Droplet address}"
-: "${DROPLET_ADMIN_USER:?local-deploy: set DROPLET_ADMIN_USER to the admin account name}"
 [[ "$DROPLET_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.:-]*$ ]] || die "DROPLET_HOST has characters that are not allowed."
-[[ "$DROPLET_ADMIN_USER" =~ ^[a-z_][a-z0-9_-]*$ ]] || die "DROPLET_ADMIN_USER has characters that are not allowed."
+
+# --- the deploy key: must exist and be private to you (checked now so a dry run finds setup problems) ---
+[ -f "$DEPLOY_KEY" ] || die "the deploy key $DEPLOY_KEY does not exist. Run deploy/setup-deploy-key.sh first."
+key_mode="$(stat -f %Lp "$DEPLOY_KEY" 2>/dev/null || stat -c %a "$DEPLOY_KEY")"
+case "$key_mode" in 400|600) ;; *) die "the deploy key $DEPLOY_KEY has permissions $key_mode; run: chmod 600 $DEPLOY_KEY" ;; esac
 
 # --- the code: main, clean, and identical to origin/main ---
 cd "$ROOT"
@@ -49,7 +56,7 @@ say "Checking $sha ..."
 "$ROOT/scripts/check.sh" || die "the checks failed; nothing was built."
 
 if [ "$dry_run" -eq 1 ]; then
-  say "Dry run: guards and checks passed. Would build $IMAGE_REPO:$sha ($PLATFORM) and deploy it to $DROPLET_ADMIN_USER@$DROPLET_HOST."
+  say "Dry run: guards and checks passed. Would build $IMAGE_REPO:$sha ($PLATFORM) and deploy it to $DEPLOY_USER@$DROPLET_HOST."
   exit 0
 fi
 
@@ -68,9 +75,12 @@ digest="$(sed -n 's/.*"containerimage.digest": *"\(sha256:[0-9a-f]\{64\}\)".*/\1
 say ""
 say "  commit : $sha"
 say "  image  : $IMAGE_REPO@$digest"
-say "  target : $DROPLET_ADMIN_USER@$DROPLET_HOST (PRODUCTION)"
+say "  target : $DEPLOY_USER@$DROPLET_HOST (PRODUCTION)"
 printf 'Deploy this to production? [y/N] '
 read -r answer
 [ "$answer" = y ] || [ "$answer" = Y ] || die "not deployed. The image is pushed; run again to deploy."
 
-ssh -o BatchMode=yes "$DROPLET_ADMIN_USER@$DROPLET_HOST" "sudo -u deploy $REMOTE_DEPLOY $sha $digest"
+# The key's forced command accepts only "deploy <sha> <digest>"; StrictHostKeyChecking=yes needs the host in known_hosts
+# (connect once by hand, or run deploy/setup-deploy-key.sh, to record it).
+ssh -i "$DEPLOY_KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes \
+  "$DEPLOY_USER@$DROPLET_HOST" "deploy $sha $digest"

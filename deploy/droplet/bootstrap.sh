@@ -82,7 +82,7 @@ KbdInteractiveAuthentication no
 PermitRootLogin no
 X11Forwarding no
 MaxAuthTries 3
-AllowUsers $ADMIN_USER
+AllowUsers $ADMIN_USER deploy
 CONF
 sshd -t
 systemctl reload ssh
@@ -106,16 +106,20 @@ UNIT
 systemctl daemon-reload
 systemctl enable --now block-metadata.service
 
-# Unprivileged user that owns the app directory and runs deploy.sh (reached with: sudo -u deploy, from the admin
-# account; it has no SSH login and no key)
+# Unprivileged user that deploys: it owns the app directory and runs deploy.sh. Its only SSH key is installed later by
+# deploy/setup-deploy-key.sh and is restricted to the forced command deploy-entry.sh.
 if ! id "$DEPLOY_USER" >/dev/null 2>&1; then
   adduser --disabled-password --gecos "" "$DEPLOY_USER"
 fi
 usermod -aG docker "$DEPLOY_USER"
+install -d -m 700 -o "$DEPLOY_USER" -g "$DEPLOY_USER" "/home/$DEPLOY_USER/.ssh"
+touch "/home/$DEPLOY_USER/.ssh/authorized_keys"
+chmod 600 "/home/$DEPLOY_USER/.ssh/authorized_keys"
+chown "$DEPLOY_USER:$DEPLOY_USER" "/home/$DEPLOY_USER/.ssh/authorized_keys"
 
 # App + data directories. The container runs as uid 1000 and must own the data directory.
 install -d -m 755 -o "$DEPLOY_USER" -g "$DEPLOY_USER" "$APP_DIR"
-# Root-owned scripts the admin runs as the deploy user (deploy.sh, backup.sh); the deploy user cannot modify them.
+# Root-owned scripts the deploy key can reach (deploy-entry.sh runs deploy.sh); the deploy user cannot modify them.
 install -d -m 755 -o root -g root /usr/local/lib/chocotrack
 # data holds Shopify access tokens: private to uid 1000. Backups hold the same tokens: root only.
 install -d -m 700 -o 1000 -g 1000 "$APP_DIR/data"
@@ -127,5 +131,6 @@ Bootstrap complete. Next:
   1. In a SECOND terminal confirm: ssh $ADMIN_USER@<host> sudo -n true   (root and password logins are now refused)
   2. From your laptop: deploy/droplet/push-stack.sh $ADMIN_USER@<host>   (installs compose, Caddyfile and the root-owned scripts)
   3. Create /opt/chocotrack/.env from .env.example (owner $DEPLOY_USER, mode 600)
-  4. As $ADMIN_USER, add the backup cron: sudo crontab -e   ->   15 3 * * * /usr/local/lib/chocotrack/backup.sh
+  4. From your laptop: deploy/setup-deploy-key.sh --apply   (creates the deploy key and installs its restricted public half)
+  5. As $ADMIN_USER, add the backup cron: sudo crontab -e   ->   15 3 * * * /usr/local/lib/chocotrack/backup.sh
 MSG

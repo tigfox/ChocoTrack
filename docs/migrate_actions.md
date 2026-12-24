@@ -74,3 +74,12 @@ Scope change (2026-12-23): the server is **not** being rebuilt. Production stays
 - Moving to PostgreSQL or a managed platform ("Moving on" in the Droplet README).
 - Rebuilding or replacing the server.
 - The frozen `mockup/`.
+
+## Update (2026-12-24): deploy as the `deploy` user
+
+The first local deploy used the admin account (`sudo -u deploy`). It now uses the `deploy` user with a dedicated key, so the admin key is not the one used for deploys:
+
+- `deploy/setup-deploy-key.sh` creates `~/.ssh/chocotrack_deploy` (ed25519; passphrase asked in a terminal) and installs the public half through `deploy/droplet/install-deploy-key.sh`, which adds `restrict,command="/usr/local/lib/chocotrack/deploy-entry.sh"` to the deploy user's `authorized_keys` and adds `deploy` to `AllowUsers` (`sshd -t` before reload, backups as `*.pre-deploy-key`). Dry run by default; `--apply` changes things.
+- `deploy-entry.sh` is the forced command (the old `ci-entry.sh` under a new name): it accepts only `deploy <40-hex sha> <sha256 digest>`. `push-stack.sh` installs it.
+- `local-deploy.sh` needs only `DROPLET_HOST` (and optionally `DROPLET_DEPLOY_KEY`), checks the key file is mode 600/400, and runs `ssh -i <key> deploy@<host> "deploy <sha> <digest>"`.
+- `retire-ci.sh` is removed: it had been run once, and re-running it would undo this.
