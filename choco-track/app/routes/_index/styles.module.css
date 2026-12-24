@@ -3,3 +3,15 @@
   inset: 0;
   background: #3b2314; /* dark brown */
 }
+
+.docs {
+  position: absolute;
+  top: 16px;
+  right: 24px;
+  color: #f3e6d9;
+  font-family: Inter, -apple-system, "Segoe UI", sans-serif;
+  text-decoration: none;
+}
+.docs:hover {
+  text-decoration: underline;
+}

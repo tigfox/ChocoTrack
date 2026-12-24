@@ -8,6 +8,7 @@ A Shopify embedded admin app for inventory. Shopify holds all records; the app s
 | Folder | What |
 |---|---|
 | `choco-track/` | The Shopify app (React Router, TypeScript, Polaris web components, Prisma for sessions) |
+| `choco-track/app/docs/`, `choco-track/app/routes/docs.*.tsx` | The public end-user documentation at `/docs` (setup, pack sizes, creating transfers, Predictive Inventory), linked from the home page. Screenshots are in `choco-track/public/docs/images/`. It needs no sign-in, so keep anything private out of it |
 | `deploy/droplet/` | The production stack (Docker Compose, Caddy, scripts) and its runbook |
 | `dropaudit.sh` | Read-only security audit of the Droplet |
 
@@ -60,4 +61,4 @@ The unit tests use a fake GraphQL client. The live test needs the `shopify store
 
 Production runs at `https://chocotrack.franson.nyc` on a small DigitalOcean Droplet (Docker Compose, Caddy with a Let's Encrypt certificate, SQLite sessions). Setup, secrets, deploys, rollback and backups are in [`deploy/droplet/README.md`](deploy/droplet/README.md). There is no CI service. After a pull request is merged into `main`, run `deploy/local-deploy.sh` on your Mac: it checks that `main` is clean and equals `origin/main`, runs the checks, builds and pushes the image, asks `y/N`, and deploys it by digest over SSH as the `deploy` user with a dedicated, restricted key (`deploy/setup-deploy-key.sh` creates and installs it). If the app outgrows the Droplet, see "Moving on" in that file.
 
-Security posture, in short: key-only SSH with no root login, read-only containers with no capabilities, images pinned by digest, a deploy key that can only deploy an image, private and backed-up session data, unsigned webhooks rejected at the edge, and a blank public home page (`/` shows nothing; Shopify's `?shop=` visits are forwarded into the app). The latest findings and what is deliberately deferred are in "Security review" in [`sampler_builder.md`](docs/sampler_builder.md).
+Security posture, in short: key-only SSH with no root login, read-only containers with no capabilities, images pinned by digest, a deploy key that can only deploy an image, private and backed-up session data, unsigned webhooks rejected at the edge, and a minimal public home page (`/` shows only a Documentation link; Shopify's `?shop=` visits are forwarded into the app). The latest findings and what is deliberately deferred are in "Security review" in [`sampler_builder.md`](docs/sampler_builder.md).

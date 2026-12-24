@@ -4,13 +4,14 @@ import Index, { loader } from "./route";
 const call = (url: string) => loader({ request: new Request(url), params: {}, context: {} } as never);
 
 describe("public index page", () => {
-  it("renders no text at all", () => {
-    const text = renderToStaticMarkup(<Index />).replace(/<[^>]*>/g, "").trim();
-    expect(text).toBe("");
+  it("shows one link, to the documentation, and no other text", () => {
+    const markup = renderToStaticMarkup(<Index />);
+    expect(markup.replace(/<[^>]*>/g, "").trim()).toBe("Documentation");
+    expect(markup.match(/<a\b[^>]*>/g)).toEqual(['<a href="/docs" class="' + /class="([^"]+)"/.exec(markup.match(/<a\b[^>]*>/)?.[0] ?? "")?.[1] + '">']);
   });
 
-  it("has no form, link or input to interact with", () => {
-    expect(renderToStaticMarkup(<Index />)).not.toMatch(/<(form|input|button|a|h1|p|ul)\b/);
+  it("has no form, input or button to interact with", () => {
+    expect(renderToStaticMarkup(<Index />)).not.toMatch(/<(form|input|button|h1|p|ul)\b/);
   });
 
   it("still forwards Shopify's ?shop= visits into the app", async () => {
