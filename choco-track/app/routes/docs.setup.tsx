@@ -72,8 +72,8 @@ export default function SetupPage() {
         unticking it brings it back as it was. This is handy when you track a product for one variant (a 60g bar) but not the others (its multipacks).
       </p>
       <p className={styles.note}>
-        If someone else saved the same variant first, you will see &ldquo;Someone else changed these targets&rdquo;. Reload the page and enter yours again;
-        nothing is overwritten silently.
+        The minimum stock level should be greater than the number of sales you expect between restocks. The maximum level should be how many items you can
+        fit without overstock.
       </p>
 
       <h2 id="sources">Step 3: choose the transfer sources</h2>

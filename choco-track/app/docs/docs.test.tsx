@@ -147,3 +147,37 @@ describe("the topics asked for", () => {
     }
   });
 });
+
+describe("reviewer feedback (docs/docs_feedback)", () => {
+  const page = (path: string): string => everyPage.find((p) => p.path === path)?.markup ?? "";
+  const text = (markup: string): string => markup.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").replace(/&rsquo;/g, "\u2019");
+
+  it("overview: no 'marks it ready' sentence and no closing Settings note", () => {
+    const overview = text(page("/docs"));
+    expect(overview).not.toContain("Nothing is sent until");
+    expect(overview).not.toContain("marks it ready");
+    expect(overview).not.toContain("The Inventory page is for reading");
+  });
+
+  it("overview: new summaries for Setup and Pack sizes", () => {
+    const overview = text(page("/docs"));
+    expect(overview).toContain("Initial setup steps for setting up inventory tracking");
+    expect(overview).toContain("Choose how many units ship in a box");
+  });
+
+  it("setup: step 2 tip gives the guidance on minimum and maximum levels", () => {
+    expect(text(page("/docs/setup"))).toContain(
+      "The minimum stock level should be greater than the number of sales you expect between restocks. The maximum level should be how many items you can fit without overstock.",
+    );
+  });
+
+  it("transfers: no 'never sends anything itself' or 'Complete the setup first'", () => {
+    const transfers = text(page("/docs/transfers"));
+    expect(transfers).not.toContain("It never sends anything itself");
+    expect(transfers).not.toContain("Complete the setup first");
+  });
+
+  it("Predictive Inventory: no Simulated sales note", () => {
+    expect(text(page("/docs/predictive-inventory"))).not.toContain("Simulated sales");
+  });
+});

@@ -11,12 +11,12 @@ export const DOC_PAGES: readonly DocPage[] = [
   {
     path: "/docs/setup",
     title: "Setup",
-    summary: "Choose the products to watch, set a minimum and maximum for each location, pick the locations that supply stock, and turn on alerts.",
+    summary: "Initial setup steps for setting up inventory tracking",
   },
   {
     path: "/docs/pack-sizes",
     title: "Pack sizes",
-    summary: "Tell ChocoTrack how many units ship in a box, so every suggested transfer is a whole number of boxes.",
+    summary: "Choose how many units ship in a box",
   },
   {
     path: "/docs/transfers",

@@ -10,7 +10,7 @@ export default function TransfersPage() {
       <h1>Creating transfers</h1>
       <p>
         Every location should be stocked between its minimum and maximum on restock day. ChocoTrack looks at current stock, suggests what to send and from
-        where, and creates <strong>draft transfers in Shopify</strong> for you to check. It never sends anything itself. Complete the <Link to="/docs/setup">setup</Link> first.
+        where, and creates <strong>draft transfers in Shopify</strong> for you to check.
       </p>
 
       <h2 id="inventory">The Inventory page</h2>

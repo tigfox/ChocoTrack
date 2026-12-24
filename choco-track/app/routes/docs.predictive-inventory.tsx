@@ -1,6 +1,5 @@
 import { Link } from "react-router";
 import { Figure } from "../docs/Figure";
-import styles from "../docs/docs.module.css";
 
 export const meta = () => [{ title: "Predictive Inventory - ChocoTrack documentation" }];
 
@@ -93,9 +92,6 @@ export default function PredictivePage() {
         <li>A four-week average does not know about promotions or seasons. Use the safety factor to add a buffer.</li>
         <li>An item that sells faster than one box over the maximum can cover in a week will keep showing <strong>Short on Friday</strong>. That is the signal that its maximum or box size is too small.</li>
       </ul>
-      <p className={styles.note}>
-        The orange <strong>Simulated sales</strong> badge appears only in the test copy of the app, which uses made-up sales. You will not see it in a live store.
-      </p>
     </>
   );
 }
