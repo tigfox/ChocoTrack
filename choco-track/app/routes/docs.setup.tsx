@@ -115,14 +115,6 @@ export default function SetupPage() {
           Products, inventory counts and collections in Shopify are not changed. It cannot be undone, so it asks you to confirm.
         </li>
       </ul>
-
-      <h2 id="checklist">Checklist</h2>
-      <ul>
-        <li>Track quantity is on, and each location has a count, for every product you watch.</li>
-        <li>Products are tracked, and each has a minimum and maximum at the locations that stock it.</li>
-        <li>Transfer sources are saved, in the order they should be tried.</li>
-        <li>You pressed <strong>Turn on alerts</strong>.</li>
-      </ul>
     </>
   );
 }

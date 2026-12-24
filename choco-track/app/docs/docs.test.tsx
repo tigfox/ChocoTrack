@@ -189,3 +189,11 @@ describe("overview introduction", () => {
     expect(overview).not.toContain("ChocoTrack is a Shopify app for inventory.");
   });
 });
+
+describe("setup page ending", () => {
+  it("has no closing Checklist section", () => {
+    const setup = html(Setup, "/docs/setup");
+    expect(setup).not.toMatch(/<h2[^>]*>\s*Checklist/);
+    expect(setup).not.toContain('id="checklist"');
+  });
+});
