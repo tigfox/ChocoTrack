@@ -4,7 +4,7 @@ import { redirect } from "react-router";
 import styles from "./styles.module.css";
 
 // Shopify sends installs and admin opens to "/?shop=...": hand those to the app.
-// A plain visit gets a blank dark-brown page: no text, no login form, nothing to find.
+// A plain visit gets a dark-brown page with one link, to the public documentation: no login form, nothing else to find.
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const url = new URL(request.url);
 
@@ -16,5 +16,9 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 };
 
 export default function Index() {
-  return <div className={styles.index} />;
+  return (
+    <div className={styles.index}>
+      <a href="/docs" className={styles.docs}>Documentation</a>
+    </div>
+  );
 }
