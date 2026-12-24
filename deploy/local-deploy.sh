@@ -3,9 +3,10 @@
 # This replaced the deploy job of the old GitHub Actions workflow. Run it yourself after a pull request is
 # merged into main:
 #
-#   export DROPLET_HOST=<droplet ip or name>
-#   deploy/local-deploy.sh             check, build, push, ask, deploy
-#   deploy/local-deploy.sh --dry-run   do the guards and the checks, then stop before building anything
+#   deploy/local-deploy.sh --host <droplet ip or name>             check, build, push, ask, deploy
+#   deploy/local-deploy.sh --host <droplet ip or name> --dry-run   do the guards and the checks, then stop before building anything
+#
+# The host comes from --host, or else from the DROPLET_HOST environment variable (the option wins). There is no default.
 #
 # It refuses unless you are on main with a clean tree that equals origin/main, so what runs in production is
 # exactly reviewed, merged code. It deploys over SSH as the deploy user with a dedicated key that can only run
@@ -23,19 +24,23 @@ PLATFORM=linux/amd64
 
 die() { printf 'local-deploy: %s\n' "$*" >&2; exit 1; }
 say() { printf '%s\n' "$*"; }
-usage() { printf 'usage: deploy/local-deploy.sh [--dry-run]\n' >&2; exit 2; }
+usage() { printf 'usage: deploy/local-deploy.sh [--host <droplet>] [--dry-run]   (--host defaults to $DROPLET_HOST)\n' >&2; exit 2; }
 
 dry_run=0
-case "${1:-}" in
-  "") ;;
-  --dry-run) dry_run=1 ;;
-  *) usage ;;
-esac
-[ "$#" -le 1 ] || usage
+host="${DROPLET_HOST:-}"
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --dry-run) dry_run=1; shift ;;
+    --host) [ "$#" -ge 2 ] || usage; host="$2"; shift 2 ;;
+    --host=*) host="${1#--host=}"; shift ;;
+    *) usage ;;
+  esac
+done
 
 # --- the host: required, never defaulted, and shaped so it cannot be read as an ssh option or a command ---
-: "${DROPLET_HOST:?local-deploy: set DROPLET_HOST to the Droplet address}"
-[[ "$DROPLET_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.:-]*$ ]] || die "DROPLET_HOST has characters that are not allowed."
+[ -n "$host" ] || die "give the Droplet address with --host <address> (or set DROPLET_HOST)."
+[[ "$host" =~ ^[A-Za-z0-9][A-Za-z0-9.:-]*$ ]] || die "the host has characters that are not allowed."
+DROPLET_HOST="$host"
 
 # --- the deploy key: must exist and be private to you (checked now so a dry run finds setup problems) ---
 [ -f "$DEPLOY_KEY" ] || die "the deploy key $DEPLOY_KEY does not exist. Run deploy/setup-deploy-key.sh first."
