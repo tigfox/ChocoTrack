@@ -1,6 +1,6 @@
 # Plan: move off GitHub Actions, build locally, and rebuild the server
 
-Status: **Part A built 2026-12-23 on branch `ci/local-build-deploy` (waiting for review); Part B (cleanup on the existing server) not started. Rebuilding the server is out of scope.** Written 2026-12-18.
+Status: **Complete (2026-12-24). Part A is merged and in use (#47, #50, #55); Part B is done: the server cleanup had already happened and was verified on 2026-12-24. Rebuilding the server was out of scope.** Written 2026-12-18.
 
 Scope: move off GitHub Actions only; the Droplet is kept.
 
@@ -45,21 +45,14 @@ Open item for the user, not me: the 80% coverage gate and Docker must work on th
 Scope change (2026-12-23): the server is **not** being rebuilt. Production stays on the current Droplet, with the same hostname, `.env` and sessions. Only the deploy path changes. After Part A is merged and the first local deploy has succeeded:
 
 1. **First local deploy.** From the Mac: `deploy/local-deploy.sh --dry-run`, then the real run. It reuses the current `deploy.sh` and `/usr/local/lib/chocotrack` on the host, so nothing on the server needs to change first. Confirm `curl https://chocotrack.franson.nyc/healthz` prints `ok`; I then run the browser tests (`APP_HANDLE=chocotrack-production npm run test:e2e`).
-2. **Retire the CI key on the Droplet (user; prepared, NOT yet run).** `deploy/droplet/retire-ci.sh` does it and changes nothing without `--apply`. It removes the `ci-entry.sh` line from `/home/deploy/.ssh/authorized_keys`, deletes `/usr/local/lib/chocotrack/ci-entry.sh`, and removes `deploy` from `AllowUsers` (tested with `sshd -t` first, restored if that fails, then `systemctl reload ssh`). Each edited file is first copied to `<file>.pre-retire-ci`. Its tests run against a fake filesystem, never the server. Do it only after the first local deploy succeeded:
-   ```bash
-   scp deploy/droplet/retire-ci.sh <admin>@<droplet>:/tmp/      # read it first
-   ssh <admin>@<droplet> 'sudo bash /tmp/retire-ci.sh'          # dry run: prints WOULD lines only
-   ssh <admin>@<droplet> 'sudo bash /tmp/retire-ci.sh --apply'
-   ssh <admin>@<droplet> 'sudo -u deploy true && echo admin ok' # a second, fresh admin login must still work
-   ```
-   Rollback: copy each `*.pre-retire-ci` file back (and `sshd -t && sudo systemctl reload ssh`). The old `ci-entry.sh` can be restored from git history, but with the GitHub secrets gone nothing would call it.
-3. **GitHub side: done 2026-12-23.** The `production` environment and its four secrets (`DROPLET_HOST`, `DROPLET_USER`, `DROPLET_SSH_KEY`, `DROPLET_KNOWN_HOSTS`) were deleted after the local `amd64` build succeeded. The old CI deploy path no longer exists, so deploy only with `deploy/local-deploy.sh`. The user should also delete any local copy of the old CI private key (`chocotrack-deploy`).
-4. **Check the `main` ruleset** has no required status check pointing at the deleted workflow (it had none).
+2. **Retire the CI key on the Droplet: done, verified 2026-12-24.** Read-only check as the admin: `/home/deploy/.ssh/authorized_keys` holds exactly one line, the restricted local-deploy key (`restrict,command="/usr/local/lib/chocotrack/deploy-entry.sh"`); `/usr/local/lib/chocotrack/` has no `ci-entry.sh`; the `*.pre-retire-ci` backup files exist, so the cleanup was run earlier. **Do not run `retire-ci.sh` (it was deleted in #50) and do not remove `deploy` from `AllowUsers`.** Since #50 the local deploy logs in as `deploy` with the restricted key, so `AllowUsers tigfox deploy` is correct and must stay. Nothing was changed on the server for this check.
+3. **GitHub side: done 2026-12-23.** The `production` environment and its four secrets (`DROPLET_HOST`, `DROPLET_USER`, `DROPLET_SSH_KEY`, `DROPLET_KNOWN_HOSTS`) were deleted after the local `amd64` build succeeded. The old CI deploy path no longer exists, so deploy only with `deploy/local-deploy.sh`. There is no old CI private key left to delete. `~/.ssh/chocotrack_deploy` is the **current** local-deploy key (the default of `deploy/setup-deploy-key.sh`); keep it.
+4. **`main` ruleset checked 2026-12-24:** rules are deletion, non-fast-forward, update and pull request (1 approval, code-owner review). There is no required status check, so nothing points at the deleted workflow.
 
 ## Order of work
 
-1. Part A PR, reviewed and merged by the user.
-2. Part B steps 1 to 4.
+1. Part A PR, reviewed and merged by the user. **Done.**
+2. Part B steps 1 to 4. **Done.**
 
 ## Risks and checks
 
