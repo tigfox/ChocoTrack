@@ -9,7 +9,7 @@ export default function DocsIndex() {
     <>
       <h1>ChocoTrack documentation</h1>
       <p>
-        ChocoTrack is a Shopify app for inventory. You choose the products to watch and a minimum and maximum for each location. It flags what is low
+        ChocoTrack is a Shopify app that helps you manage inventory across multiple locations. You choose the products to watch and a minimum and maximum for each location. It flags what is low
         and suggests transfers between locations, which it creates as <strong>draft transfers in Shopify</strong>.
       </p>
       <p>New here? Read the pages in this order.</p>

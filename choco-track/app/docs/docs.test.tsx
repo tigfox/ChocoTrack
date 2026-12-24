@@ -181,3 +181,11 @@ describe("reviewer feedback (docs/docs_feedback)", () => {
     expect(text(page("/docs/predictive-inventory"))).not.toContain("Simulated sales");
   });
 });
+
+describe("overview introduction", () => {
+  it("says ChocoTrack helps manage inventory across multiple locations", () => {
+    const overview = html(DocsIndex, "/docs").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+    expect(overview).toContain("ChocoTrack is a Shopify app that helps you manage inventory across multiple locations.");
+    expect(overview).not.toContain("ChocoTrack is a Shopify app for inventory.");
+  });
+});
