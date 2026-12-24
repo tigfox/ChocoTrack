@@ -134,4 +134,4 @@ Security updates install automatically. For kernel updates, reboot occasionally 
 
 ## Moving on
 
-To leave the Droplet: build the same image (it is configured only through environment variables), switch `provider = "postgresql"` and `url = env("DATABASE_URL")` in `choco-track/prisma/schema.prisma` with a fresh migration (sessions are disposable, so no data migration is needed), and run it on the new platform. The plan in `sampler_builder.md` lists the AWS, GCP and App Platform equivalents.
+To leave the Droplet: build the same image (it is configured only through environment variables), switch `provider = "postgresql"` and `url = env("DATABASE_URL")` in `choco-track/prisma/schema.prisma` with a fresh migration (sessions are disposable, so no data migration is needed), and run it on the new platform. The plan in `docs/sampler_builder.md` lists the AWS, GCP and App Platform equivalents.
