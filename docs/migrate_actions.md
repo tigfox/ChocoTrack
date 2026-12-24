@@ -45,8 +45,15 @@ Open item for the user, not me: the 80% coverage gate and Docker must work on th
 Scope change (2026-12-23): the server is **not** being rebuilt. Production stays on the current Droplet, with the same hostname, `.env` and sessions. Only the deploy path changes. After Part A is merged and the first local deploy has succeeded:
 
 1. **First local deploy.** From the Mac: `deploy/local-deploy.sh --dry-run`, then the real run. It reuses the current `deploy.sh` and `/usr/local/lib/chocotrack` on the host, so nothing on the server needs to change first. Confirm `curl https://chocotrack.franson.nyc/healthz` prints `ok`; I then run the browser tests (`APP_HANDLE=chocotrack-production npm run test:e2e`).
-2. **Retire the CI key on the Droplet (user).** Remove the `restrict,command="...ci-entry.sh"` line from `/home/deploy/.ssh/authorized_keys`, delete `/usr/local/lib/chocotrack/ci-entry.sh`, and (optional hardening) change `AllowUsers <admin> deploy` to `AllowUsers <admin>` in `/etc/ssh/sshd_config.d/00-hardening.conf`, then `sshd -t && sudo systemctl reload ssh`. Test a second admin login before closing the first. Re-run `push-stack.sh` so the host matches the repo.
-3. **Remove GitHub's side (user).** Delete the `production` environment and its four secrets (`DROPLET_HOST`, `DROPLET_USER`, `DROPLET_SSH_KEY`, `DROPLET_KNOWN_HOSTS`), and delete any local copy of the old CI private key.
+2. **Retire the CI key on the Droplet (user; prepared, NOT yet run).** `deploy/droplet/retire-ci.sh` does it and changes nothing without `--apply`. It removes the `ci-entry.sh` line from `/home/deploy/.ssh/authorized_keys`, deletes `/usr/local/lib/chocotrack/ci-entry.sh`, and removes `deploy` from `AllowUsers` (tested with `sshd -t` first, restored if that fails, then `systemctl reload ssh`). Each edited file is first copied to `<file>.pre-retire-ci`. Its tests run against a fake filesystem, never the server. Do it only after the first local deploy succeeded:
+   ```bash
+   scp deploy/droplet/retire-ci.sh <admin>@<droplet>:/tmp/      # read it first
+   ssh <admin>@<droplet> 'sudo bash /tmp/retire-ci.sh'          # dry run: prints WOULD lines only
+   ssh <admin>@<droplet> 'sudo bash /tmp/retire-ci.sh --apply'
+   ssh <admin>@<droplet> 'sudo -u deploy true && echo admin ok' # a second, fresh admin login must still work
+   ```
+   Rollback: copy each `*.pre-retire-ci` file back (and `sshd -t && sudo systemctl reload ssh`). The old `ci-entry.sh` can be restored from git history, but with the GitHub secrets gone nothing would call it.
+3. **GitHub side: done 2026-12-23.** The `production` environment and its four secrets (`DROPLET_HOST`, `DROPLET_USER`, `DROPLET_SSH_KEY`, `DROPLET_KNOWN_HOSTS`) were deleted after the local `amd64` build succeeded. The old CI deploy path no longer exists, so deploy only with `deploy/local-deploy.sh`. The user should also delete any local copy of the old CI private key (`chocotrack-deploy`).
 4. **Check the `main` ruleset** has no required status check pointing at the deleted workflow (it had none).
 
 ## Order of work

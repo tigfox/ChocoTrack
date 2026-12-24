@@ -99,5 +99,32 @@ expect "skips the checks when only deleting a branch" 0 "" -- \
   bash -c 'cd "$1/repo" && printf "(delete) 0000000000000000000000000000000000000000 refs/heads/x def\n" | .githooks/pre-push origin url' _ "$d"
 [ ! -f "$d/check.log" ] && ok "delete push did not run check.sh" || bad "delete push did not run check.sh"
 
+echo "retire-ci.sh"
+RC="$REPO/deploy/droplet/retire-ci.sh"
+fake_droplet() {
+  local r="$WORK/$1"
+  mkdir -p "$r/home/deploy/.ssh" "$r/usr/local/lib/chocotrack" "$r/etc/ssh/sshd_config.d"
+  printf 'ssh-ed25519 AAAAother admin-laptop\nrestrict,command="/usr/local/lib/chocotrack/ci-entry.sh" ssh-ed25519 AAAAci github-actions\n' > "$r/home/deploy/.ssh/authorized_keys"
+  chmod 600 "$r/home/deploy/.ssh/authorized_keys"
+  echo '#!/bin/sh' > "$r/usr/local/lib/chocotrack/ci-entry.sh"; echo '#!/bin/sh' > "$r/usr/local/lib/chocotrack/deploy.sh"
+  printf 'PasswordAuthentication no\nAllowUsers eric deploy\n' > "$r/etc/ssh/sshd_config.d/00-hardening.conf"
+  echo "$r"
+}
+r="$(fake_droplet rc-dry)"
+expect "default run only reports" 0 "WOULD" -- env ROOT_PREFIX="$r" "$RC"
+[ -f "$r/usr/local/lib/chocotrack/ci-entry.sh" ] && grep -q ci-entry "$r/home/deploy/.ssh/authorized_keys" \
+  && grep -q 'eric deploy' "$r/etc/ssh/sshd_config.d/00-hardening.conf" && ok "dry run changed nothing" || bad "dry run changed nothing"
+r="$(fake_droplet rc-apply)"
+expect "--apply succeeds" 0 "DO" -- env ROOT_PREFIX="$r" "$RC" --apply
+grep -q ci-entry "$r/home/deploy/.ssh/authorized_keys" && bad "CI key line removed" || ok "CI key line removed"
+grep -q 'admin-laptop' "$r/home/deploy/.ssh/authorized_keys" && ok "other keys kept" || bad "other keys kept"
+[ ! -e "$r/usr/local/lib/chocotrack/ci-entry.sh" ] && ok "ci-entry.sh deleted" || bad "ci-entry.sh deleted"
+[ -f "$r/usr/local/lib/chocotrack/deploy.sh" ] && ok "deploy.sh kept" || bad "deploy.sh kept"
+[ "$(grep '^AllowUsers' "$r/etc/ssh/sshd_config.d/00-hardening.conf")" = "AllowUsers eric" ] && ok "deploy removed from AllowUsers" || bad "deploy removed from AllowUsers" "$(cat "$r/etc/ssh/sshd_config.d/00-hardening.conf")"
+[ -f "$r/home/deploy/.ssh/authorized_keys.pre-retire-ci" ] && [ -f "$r/etc/ssh/sshd_config.d/00-hardening.conf.pre-retire-ci" ] && ok "backups written" || bad "backups written"
+expect "second --apply is a no-op" 0 "ok" -- env ROOT_PREFIX="$r" "$RC" --apply
+expect "rejects unknown arguments" nonzero "usage" -- env ROOT_PREFIX="$r" "$RC" --force
+[ -x "$RC" ] && ok "executable: retire-ci.sh" || bad "executable: retire-ci.sh"
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
