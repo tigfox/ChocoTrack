@@ -47,16 +47,19 @@ It expects locations named Warehouse, Factory, Market Store and Cafe (the live s
 ## Checks
 
 ```bash
-npm run typecheck && npm run lint && npm run build
+scripts/check.sh                                     # everything below in one go (what the pre-push hook and deploy run)
+npm run typecheck && npm run lint && npm run build   # in choco-track/
 npm run test:coverage                                # unit and render tests, 80% gate (1,100 tests, 99% lines)
 LIVE_STORE=<store>.myshopify.com npm run test:live  # real queries + an assemble/disassemble round trip (net zero)
 ```
+
+Turn on the pre-push hook once per clone: `git config core.hooksPath .githooks` (`./start.sh check` says whether it is on). The shell scripts have their own tests: `scripts/tests/shell-scripts.test.sh`.
 
 The unit tests use a fake GraphQL client. The live test needs the `shopify store auth` step above.
 
 ## Mockup (frozen)
 
-Approved by the store team and no longer maintained or run in CI. To look at it:
+Approved by the store team and no longer maintained. To look at it:
 
 ```bash
 cd mockup && docker compose up --build   # http://localhost:8080
@@ -64,6 +67,6 @@ cd mockup && docker compose up --build   # http://localhost:8080
 
 ## Deploy
 
-Production runs at `https://chocotrack.franson.nyc` on a small DigitalOcean Droplet (Docker Compose, Caddy with a Let's Encrypt certificate, SQLite sessions). Setup, secrets, deploys, rollback and backups are in [`deploy/droplet/README.md`](deploy/droplet/README.md). CI/CD is `.github/workflows/ci.yml`: a push to `main` runs the checks, builds the image, and (after a reviewer approves the `production` environment) deploys it by digest through a restricted SSH key. If the app outgrows the Droplet, see "Moving on" in that file.
+Production runs at `https://chocotrack.franson.nyc` on a small DigitalOcean Droplet (Docker Compose, Caddy with a Let's Encrypt certificate, SQLite sessions). Setup, secrets, deploys, rollback and backups are in [`deploy/droplet/README.md`](deploy/droplet/README.md). There is no CI service. After a pull request is merged into `main`, run `deploy/local-deploy.sh` on your Mac: it checks that `main` is clean and equals `origin/main`, runs the checks, builds and pushes the image, asks `y/N`, and deploys it by digest over the admin's SSH. If the app outgrows the Droplet, see "Moving on" in that file.
 
-Security posture, in short: key-only SSH with no root login, read-only containers with no capabilities, images pinned by digest, a CI key that can only deploy an image, private and backed-up session data, unsigned webhooks rejected at the edge, and a blank public home page (`/` shows nothing; Shopify's `?shop=` visits are forwarded into the app). The latest findings and what is deliberately deferred are in "Security review" in [`sampler_builder.md`](docs/sampler_builder.md).
+Security posture, in short: key-only SSH with no root login, read-only containers with no capabilities, images pinned by digest, private and backed-up session data, unsigned webhooks rejected at the edge, and a blank public home page (`/` shows nothing; Shopify's `?shop=` visits are forwarded into the app). The latest findings and what is deliberately deferred are in "Security review" in [`sampler_builder.md`](docs/sampler_builder.md).

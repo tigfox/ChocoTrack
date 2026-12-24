@@ -6,7 +6,7 @@ One small VM runs everything with Docker Compose:
 Internet -> Caddy (80/443, automatic HTTPS) -> ChocoTrack app (port 3000, internal) -> /opt/chocotrack/data/sessions.sqlite
 ```
 
-- The app image is built by GitHub Actions and pushed to `ghcr.io/tigfox/chocotrack`; the Droplet only pulls and runs it (no compiling on a tiny VM).
+- The app image is built on your own machine by `deploy/local-deploy.sh` and pushed to `ghcr.io/tigfox/chocotrack`; the Droplet only pulls and runs it (no compiling on a tiny VM). There is no CI service: the checks run locally (`scripts/check.sh`, also a git pre-push hook).
 - The only data the app stores is Shopify OAuth sessions, in SQLite on the Droplet's disk. Business records live in Shopify. Losing the file just means signing in again.
 - When the store team outgrows this (more apps, more load, high availability), move the same container to App Platform, Cloud Run, ECS and so on, and switch the Prisma datasource to PostgreSQL (see "Moving on" below).
 
@@ -29,26 +29,11 @@ scp deploy/droplet/bootstrap.sh root@<droplet-ip>:
 ssh root@<droplet-ip> 'ADMIN_USER=<you> ADMIN_PUBKEY="$(cat ~/.ssh/id_ed25519.pub)" bash bootstrap.sh'
 ```
 
-This installs Docker, a firewall (SSH, 80, 443 only), fail2ban, automatic security updates (including Docker's packages, with a 04:00 reboot when needed), 1 GB swap, an admin user with your key and passwordless sudo, a `deploy` user for CI, `/opt/chocotrack` and a backup folder. It also **turns off root and password SSH logins** (`/etc/ssh/sshd_config.d/00-hardening.conf`, `AllowUsers <you> deploy`) and blocks containers from the cloud metadata address. Keep the root session open and, from a second terminal, check `ssh <you>@<droplet-ip> sudo -n true` before closing it. From here on, work as the admin user, never as root. It is safe to run again.
+This installs Docker, a firewall (SSH, 80, 443 only), fail2ban, automatic security updates (including Docker's packages, with a 04:00 reboot when needed), 1 GB swap, an admin user with your key and passwordless sudo, a `deploy` user (no SSH login; the admin runs `deploy.sh` as it with `sudo -u deploy`), `/opt/chocotrack` and a backup folder. It also **turns off root and password SSH logins** (`/etc/ssh/sshd_config.d/00-hardening.conf`, `AllowUsers <you>`) and blocks containers from the cloud metadata address. Keep the root session open and, from a second terminal, check `ssh <you>@<droplet-ip> sudo -n true` before closing it. From here on, work as the admin user, never as root. It is safe to run again.
 
 If the key has a passphrase, load it first (`ssh-add --apple-use-keychain ~/.ssh/id_ed25519`).
 
-### 3. Create a CI deploy key
-
-On your laptop:
-
-```bash
-ssh-keygen -t ed25519 -f chocotrack-deploy -N "" -C "github-actions-chocotrack"
-# install the public key WITH its restriction (one line; root login is off, so use the admin account)
-ssh <you>@<droplet-ip> "echo 'restrict,command=\"/usr/local/lib/chocotrack/ci-entry.sh\" $(cat chocotrack-deploy.pub)' | sudo tee -a /home/deploy/.ssh/authorized_keys >/dev/null"
-ssh-keyscan -t ed25519 <droplet-ip-or-hostname>   # copy this output for DROPLET_KNOWN_HOSTS
-```
-
-Run `push-stack.sh` (step 4) before the first CI deploy: the restricted key can only run the root-owned `ci-entry.sh`, which `push-stack.sh` installs. Test a restriction change with a throwaway key, and pass its `-i` file as a bash array: too many failed logins get your own IP banned by fail2ban for about ten minutes (`sudo fail2ban-client unban --all` from the DigitalOcean console clears it).
-
-Generate the key pair in a folder outside the repo (for example `~/chocotrack-key`). The private key goes into a GitHub secret and nowhere else: paste it, then delete the local file (`rm -P chocotrack-deploy`). Never leave it, or a stray `.pub`, inside the project folder where `git add -A` could pick it up.
-
-### 4. Put the configuration on the Droplet
+### 3. Put the configuration on the Droplet
 
 Keep `/opt/chocotrack/data` owned by uid 1000 (the app's user) with mode 700, and `sessions.sqlite` at 600: it holds live Shopify access tokens. Do not run a recursive `chown deploy:deploy` over `/opt/chocotrack`: the app then exits with "/data is not writable by uid 1000". Fix with `chown 1000:1000 /opt/chocotrack/data`.
 
@@ -61,26 +46,26 @@ cd /opt/chocotrack && cp .env.example .env && chmod 600 .env && nano .env
 
 Fill in `APP_DOMAIN`, `SHOPIFY_APP_URL` (`https://<APP_DOMAIN>`), and `SHOPIFY_API_KEY` / `SHOPIFY_API_SECRET` from the Dev Dashboard (the ChocoTrack app's Settings). `SCOPES` must match `shopify.app.toml`.
 
-### 5. GitHub secrets and environment
+### 4. Build and first deploy (from your Mac)
 
-In the repo settings, under Secrets and variables, Actions, add:
+One-time on the Mac: install Docker Desktop, run `docker login ghcr.io` with a GitHub token that has **only** `write:packages` (Docker keeps it in the macOS keychain; never put it in the repo), and turn on the checks before every push: `git config core.hooksPath .githooks`. Keep the admin SSH key passphrase-protected and loaded in the keychain: it is the key that can now deploy to production.
 
-| Secret | Value |
-|---|---|
-| `DROPLET_HOST` | the Droplet's IP or hostname |
-| `DROPLET_USER` | `deploy` |
-| `DROPLET_SSH_KEY` | contents of `chocotrack-deploy` (private key) |
-| `DROPLET_KNOWN_HOSTS` | the `ssh-keyscan` output from step 3 |
+After a pull request is merged into `main`:
 
-The deploy job runs in a GitHub Environment named `production`, so add the four secrets **to that environment** (Settings, Environments, production, Environment secrets), or with `gh secret set <NAME> --env production`. Repository-level secrets are not needed. **Add a required reviewer** and restrict deployment branches to `main` (Settings, Environments, production). The deploy key can start containers, which is root-equivalent on the Droplet, so this gate and the branch ruleset on `main` are what stand between a stolen or merged change and the host. Add a `CODEOWNERS` file (done: `.github/CODEOWNERS`) and keep secrets at the environment level only.
+```bash
+git checkout main && git pull
+export DROPLET_HOST=<droplet-ip-or-hostname> DROPLET_ADMIN_USER=<you>
+deploy/local-deploy.sh --dry-run   # guards and checks only; builds nothing
+deploy/local-deploy.sh
+```
 
-### 6. First deploy
+The script refuses unless you are on `main`, the tree is clean and `HEAD` equals `origin/main`; runs `scripts/check.sh`; builds the `linux/amd64` image and pushes it; prints the commit, image digest and host; and asks `Deploy this to production? [y/N]`. On yes it runs `ssh <you>@<droplet> sudo -u deploy /usr/local/lib/chocotrack/deploy.sh <sha> <digest>`. `deploy.sh` pulls that exact digest, waits for the app's health check, records it in `releases.log`, and rolls back to the previous image if the new one is not healthy. To change the compose file, Caddyfile or scripts on the host, merge the change and run `deploy/droplet/push-stack.sh` yourself. A first build on Apple Silicon is emulated and can take 5-15 minutes; later builds reuse Docker's cache.
 
-Push to `main`. CI runs the tests, builds and pushes the image, then SSHes in with the restricted deploy key and asks for `deploy <sha> <image digest>`. `deploy.sh` pulls that exact digest, waits for the app's health check, records it in `releases.log`, and rolls back to the previous image if the new one is not healthy. CI never copies files to the host: to change the compose file, Caddyfile or scripts, merge the change and run `deploy/droplet/push-stack.sh` yourself. The first image push creates a package under your GitHub profile: open its settings and set visibility to **Public** so the Droplet can pull it without credentials (the image contains no secrets; configuration comes from `.env`). Re-run the failed deploy afterwards if the first pull was denied.
+The first image push creates a package under your GitHub profile: open its settings and set visibility to **Public** so the Droplet can pull it without credentials (the image contains no secrets; configuration comes from `.env`). Run the deploy again if the first pull was denied.
 
 Check it: `curl https://<APP_DOMAIN>/healthz` should print `ok`.
 
-### 7. Point Shopify at the app
+### 5. Point Shopify at the app
 
 The dev app (`shopify.app.toml`) rewrites its URLs every time someone runs `shopify app dev`, so production uses its own Shopify app. The finished production config is committed as `choco-track/shopify.app.chocotrack-production.toml` (it holds only the public client ID, never the secret); `shopify.app.production.toml.example` is the template for a new store or hostname.
 
@@ -97,7 +82,7 @@ If you change the hostname later: update `APP_DOMAIN` and `SHOPIFY_APP_URL` in `
 
 | Task | Command (on the Droplet, in `/opt/chocotrack`) |
 |---|---|
-| Deploy | automatic on every push to `main` |
+| Deploy | from your Mac, after merging: `deploy/local-deploy.sh` (see step 4) |
 | Roll back | `sudo -u deploy /usr/local/lib/chocotrack/deploy.sh <older-commit-sha>` (looks the digest up in `releases.log`) |
 | Logs | `sudo docker compose logs -f app` (or `caddy`) |
 | Status | `sudo docker compose ps`; the running image is `IMAGE_REF` in `.env`, its git sha `DEPLOYED_SHA` |
@@ -123,8 +108,8 @@ Security updates install automatically. For kernel updates, reboot occasionally 
 
 ## Security notes
 
-- Only ports 22, 80 and 443 are open. SSH is key-only and root login is off. The CI user (`deploy`) is in the `docker` group, which is **root-equivalent**: protect `DROPLET_SSH_KEY` accordingly (environment-scoped secret, required reviewer, protected `main`).
-- **The CI key is restricted.** In `authorized_keys` it carries `restrict,command="/usr/local/lib/chocotrack/ci-entry.sh"`, so it cannot open a shell, copy files or forward ports; it can only run `deploy <40-hex sha> <sha256 digest>` of this repo's image. The scripts it can reach are root-owned in `/usr/local/lib/chocotrack`, and the compose file and Caddyfile are root-owned too, so a leaked key or a hostile workflow cannot reach the host itself, only deploy an image to the hardened container. A merged change to `main` can still ship hostile *application* code, so keep the branch ruleset, CODEOWNERS and the required reviewer on `production`.
+- Only ports 22, 80 and 443 are open. SSH is key-only and root login is off. The `deploy` user is in the `docker` group, which is **root-equivalent**; it has no SSH login and no key, and is reached only by the admin account through `sudo -u deploy`.
+- **Production is deployed from the admin's Mac.** There is no CI key and no GitHub secret for the host. The admin SSH key (passphrase-protected, in the keychain) can reach the host and can deploy; the ghcr token on the Mac should carry only `write:packages`. `local-deploy.sh` deploys only a clean `main` equal to `origin/main`, and the `main` branch ruleset (required review, CODEOWNERS) is the human gate on what that is. The scripts that run as `deploy` are root-owned in `/usr/local/lib/chocotrack`, and the compose file and Caddyfile are root-owned too. A merged change to `main` can still ship hostile *application* code, so keep the ruleset and CODEOWNERS. The git pre-push hook can be skipped with `--no-verify`; the deploy script runs the checks again.
 - Images are pulled by digest (`IMAGE_REF` in `.env`, Caddy and the Node base image pinned in the compose file and Dockerfile; Dependabot bumps them), so a re-pushed registry tag cannot change what runs.
 - Never add a `ports:` entry for the app: Docker publishes ports through iptables and bypasses the ufw rules. A systemd unit (`block-metadata.service`) stops containers reaching the cloud metadata service.
 - Both containers run with a read-only filesystem, no capabilities (Caddy keeps only `NET_BIND_SERVICE`) and `no-new-privileges`. `/app` in the image is root-owned.
