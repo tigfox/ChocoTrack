@@ -1,6 +1,6 @@
 # Plan: move off GitHub Actions, build locally, and rebuild the server
 
-Status: **Part A built 2026-12-23 on branch `ci/local-build-deploy` (waiting for review); Part B (cleanup on the existing server) not started. Rebuilding the server is out of scope.** Written 2026-12-18.
+Status: **done 2026-12-24.** Parts A and B are complete and in production (PRs #47 and #50). The server was not rebuilt. Written 2026-12-18.
 
 Scope: move off GitHub Actions only; the Droplet is kept.
 
@@ -83,3 +83,10 @@ The first local deploy used the admin account (`sudo -u deploy`). It now uses th
 - `deploy-entry.sh` is the forced command (the old `ci-entry.sh` under a new name): it accepts only `deploy <40-hex sha> <sha256 digest>`. `push-stack.sh` installs it.
 - `local-deploy.sh` needs only `DROPLET_HOST` (and optionally `DROPLET_DEPLOY_KEY`), checks the key file is mode 600/400, and runs `ssh -i <key> deploy@<host> "deploy <sha> <digest>"`.
 - `retire-ci.sh` is removed: it had been run once, and re-running it would undo this.
+
+### Final state (2026-12-24)
+
+- No GitHub Actions workflow; the `production` environment and its secrets are deleted; the `main` ruleset (review, CODEOWNERS) is unchanged. Dependabot still opens PRs (npm, docker, docker-compose).
+- Production is deployed with `deploy/local-deploy.sh` from the Mac as the `deploy` user with the restricted key `~/.ssh/chocotrack_deploy` (forced command `deploy-entry.sh`). First local deploy: `0a02440`, 2026-12-24 01:01 UTC, healthy. First full deploy through the deploy key: `ba6c022` (#52, dependency upgrade), healthy, `/healthz` ok. The key was installed after #50; checked: arbitrary commands, a shell, scp and forwarding are all refused, and a valid-form deploy of a bogus digest fails at the pull and changes nothing.
+- On the Droplet: the old CI key, `ci-entry.sh` and the old `AllowUsers` entry are gone (backups `*.pre-retire-ci`); `AllowUsers` is now `tigfox deploy` (backup `00-hardening.conf.pre-deploy-key`).
+- Not done / open: shellcheck has not been run on the scripts; the key has no passphrase until `ssh-keygen -p -f ~/.ssh/chocotrack_deploy`; the pre-push hook is off until `git config core.hooksPath .githooks`.

@@ -49,7 +49,7 @@ It expects locations named Warehouse, Factory, Market Store and Cafe (the live s
 ```bash
 scripts/check.sh                                     # everything below in one go (what the pre-push hook and deploy run)
 npm run typecheck && npm run lint && npm run build   # in choco-track/
-npm run test:coverage                                # unit and render tests, 80% gate (1,100 tests, 99% lines)
+npm run test:coverage                                # unit and render tests, 80% gate (1,134 tests)
 LIVE_STORE=<store>.myshopify.com npm run test:live  # real queries + an assemble/disassemble round trip (net zero)
 ```
 
