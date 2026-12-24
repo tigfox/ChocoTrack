@@ -83,7 +83,7 @@ How a suggestion is worked out, per tracked variant per destination location:
 
 ## As built (I2 to I6)
 
-- **Screens:** Inventory (home), Assemble, Disassemble, Settings. The sidebar link reads "Inventory (3)" when three tracked variants are low; the count is looked up in the background and kept for a minute.
+- **Screens:** Inventory (home) and Settings (Assemble and Disassemble were removed on 2026-12-23). The sidebar link reads "Inventory (3)" when three tracked variants are low; the count is looked up in the background and kept for a minute.
 - **Reads** (`app/shopify/trackedCatalog.ts`): flagged product ids from Shopify's search, then products with variants and targets in batches of 10, then available and incoming quantities per location in batches of 25, then the app's own draft transfers, plus the saved source locations. A failure to read drafts never blocks the report: it shows a notice and hides suggestions. More than 50 open drafts from the app also hides suggestions, because some would be missed.
 - **Writes** (`app/shopify/inventoryWrites.ts`, behind one endpoint `/app/api/inventory`): flag or unflag a product, save a variant's targets, save source locations, create draft transfers. Everything the browser sends is validated first (`app/lib/inventoryInput.ts`).
 - **Edit conflicts:** a variant's targets are saved with the version marker they were read with. If someone else saved in between, the save is refused with "Someone else changed these targets. Reload the page..." and nothing is overwritten.
@@ -110,8 +110,8 @@ How a suggestion is worked out, per tracked variant per destination location:
 6. Back on Inventory click **Suggest transfers**. You should see a route like Warehouse to Market Store with quantities that take the destination up to its maximum without taking the warehouse below its own minimum. Click **Create draft in Shopify**, then open Transfers in Shopify: a draft tagged `choco-track` should exist. Back in the app the cell now shows "+N in draft" and the suggestion is gone. Quantities are whole packs of each variant's group size, default 1 (a line rounded up past the maximum says so), and the modal shows an **Open draft** link per draft that opens it in Shopify (check that the link lands on the draft).
 7. Open the same variant in two browser tabs, save different targets in each: the second save should be refused with the "Someone else changed these targets" message.
 8. Hide a location with its checkbox: the column disappears and the targets for it are still there when you show it again.
-9. Check the sampler screens still work (Assemble, Disassemble).
-10. **Settings** (titled "ChocoTrack Settings"): Sampler Kits, Transfer sources and Pack Size each open and close with their triangle and start closed. **Create a new kit** is inside Sampler Kits; create a kit with a size such as 8 (typed), then edit a kit's size. Sizes 0 and 49 show a message. Make a pack size group, add variants, save, reload (it stays) and see the suggestions change. Edit a field, fold the card, reopen it: the edit is still there.
+9. The sidebar shows only Inventory and Settings (the sampler screens were removed on 2026-12-23).
+10. **Settings** (titled "ChocoTrack Settings"): Transfer sources and Pack Size each open and close with their triangle and start closed. Make a pack size group, add variants, save, reload (it stays) and see the suggestions change. Edit a field, fold the card, reopen it: the edit is still there.
 
 Please report anything that looks wrong; the likeliest trouble spots are the table layout in the Shopify admin (column widths and the sticky left column) and the exact wording of messages.
 

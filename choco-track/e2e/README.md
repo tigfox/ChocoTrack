@@ -9,9 +9,9 @@ Click-through tests of the embedded screens. They attach to a Chrome you start a
    **Always pass `--config shopify.app.toml`.** The CLI remembers the last config it used, and without the flag it can attach to **ChocoTrack Production** and point the store's production app at a temporary tunnel (the admin then shows "refused to connect" until it is undone). If that happens, stop the dev server and run `shopify app dev clean --config chocotrack-production --store creeklakeconfections.myshopify.com`. When you finish a local session, run `shopify app dev clean --config shopify.app.toml --store creeklakeconfections.myshopify.com`. In dev builds React logs a "tree hydrated" console warning about the admin's `<html>` class on every page; production builds do not, and the run only fails on real JavaScript errors.
 4. `APP_HANDLE=chocotrack-production npm run test:e2e`
 
-They run against the dev store and are net-zero on stock (assemble, then disassemble). Not run in CI.
+They run against the dev store, only touch Inventory settings (each test restores what it changes) and never change stock. Not run in CI.
 
-The run also records the browser's uncaught exceptions and console errors and prints them grouped at the end. A JavaScript error (uncaught, TypeError, ReferenceError, RangeError) fails the run; network noise (the admin's old dev-tunnel WebSocket, and the connection resets the "Dropped connection" tests cause on purpose) is only reported.
+The run also records the browser's uncaught exceptions and console errors and prints them grouped at the end. A JavaScript error (uncaught, TypeError, ReferenceError, RangeError) fails the run; network noise (the admin's old dev-tunnel WebSocket) is only reported.
 
 **After a reset:** the Settings page has a **Reset all settings** button (inside "Setup guide and reset") that clears every flag, target, Untracked switch, transfer source and pack size and restarts the setup guide, for testing onboarding with new users. Most of this suite (Inventory edits, Add products, untracked variants, the setup guide test) needs tracked products with targets, so those tests fail on a reset store until products are flagged again. The "reset all settings" test only opens the confirmation and cancels.
 

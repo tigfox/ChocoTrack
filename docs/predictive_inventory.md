@@ -126,7 +126,7 @@ Process rules: tests first for every phase, 80% coverage gate stays, immutable d
 ## Open items (not blocking the spike)
 
 - [ ] Confirm the **cap** tunable (default 2.0x) is wanted.
-- [ ] Kits: sales of a sampler kit consume minis through assembly, not directly. Out of scope now; revisit if mini forecasts look low.
+- [x] Kits: no longer relevant; the Assemble and Disassemble features were removed on 2026-12-23.
 - [ ] Items that sell only seasonally: a 4-week mean will lag. Accepted for now (plain mean was the choice).
 - [ ] Whether the Inventory screen should also show the weekly average and projected level per item (display only). Not in this plan; ask after P5.
 
