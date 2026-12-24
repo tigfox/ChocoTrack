@@ -80,9 +80,9 @@ On the Inventory page, before anyone creates a transfer, let the store team pres
 
 ## Open items (not blocking)
 
-- [ ] Whether to show a per-location estimate inside each cell as a follow-up (not in this change).
+- [ ] **Next focus (decided 2026-12-24):** show a per-location estimate inside each cell. This is the next piece of development, after housekeeping. Plan it first (it needs its own section here or a new doc); not yet designed.
 - [ ] A weeks-of-cover figure (Total divided by weekly sales) is an obvious next step; not built here.
-- [ ] Production release order for `read_orders` (see Deployment 2).
+- [x] Production release order for `read_orders`: approved in production 2026-12-07 (see README).
 
 ## Review notes (2026-12-10)
 

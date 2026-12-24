@@ -125,7 +125,7 @@ Process rules: tests first for every phase, 80% coverage gate stays, immutable d
 
 ## Open items (not blocking the spike)
 
-- [ ] Confirm the **cap** tunable (default 2.0x) is wanted.
+- [x] **Tunables confirmed (2026-12-24):** the owner confirmed the tunables, including the cap (default 2.0x). Predictive Inventory is in use on the live store.
 - [x] Kits: no longer relevant; the Assemble and Disassemble features were removed on 2026-12-23.
 - [ ] Items that sell only seasonally: a 4-week mean will lag. Accepted for now (plain mean was the choice).
 - [ ] Whether the Inventory screen should also show the weekly average and projected level per item (display only). Not in this plan; ask after P5.

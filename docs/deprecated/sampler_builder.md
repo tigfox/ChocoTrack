@@ -1,6 +1,13 @@
+# DEPRECATED - out of date, kept as history only
+
+> **Do not use this file as a guide to the current app (2026-12-24).** It describes the Sampler Builder (Assemble, Disassemble, Sampler Kits), which was removed in PR #54 and is no longer part of ChocoTrack. Most of it is out of date, including its status, "Next, in order" list and open questions, and some mock-up and kit details no longer exist in the repo. It lives in `docs/deprecated/` so tools and people do not read it by accident.
+>
+> - **Barcode sheet printing is scrapped (decided 2026-12-24).** The "Future development" plan below will not be built. Do not pick it up.
+> - **Still useful as a record:** the Hosting and Deploy history and the "Security review" section (including what was deliberately deferred). The current deploy flow is in `deploy/droplet/README.md` and `docs/migrate_actions.md`; the current plans are in the other files in `docs/`.
+
 # Sampler Builder - Development Plan
 
-> **Removed (2026-12-23): Assemble, Disassemble and the Sampler Kits settings.** The app is now Inventory (alerts, targets, transfers, Pack Size groups, Predictive Inventory, setup guide) and Settings only. Plan: [`remove_assemble_plan.md`](remove_assemble_plan.md). This file is kept as history and for what still applies: the Hosting, Deploy and Security review sections. Everything below about assembling, kits, the pick list, the box image and the Assemble/Disassemble screens describes code that no longer exists (see git history before PR #54).
+> **Removed (2026-12-23): Assemble, Disassemble and the Sampler Kits settings.** The app is now Inventory (alerts, targets, transfers, Pack Size groups, Predictive Inventory, setup guide) and Settings only. Plan: [`remove_assemble_plan.md`](../remove_assemble_plan.md). This file is kept as history and for what still applies: the Hosting, Deploy and Security review sections. Everything below about assembling, kits, the pick list, the box image and the Assemble/Disassemble screens describes code that no longer exists (see git history before PR #54).
 >
 > **State (2026-12-23):** merged (#53 mockup, #54 removal, #55 `--host` for the deploy script) and deployed as `6f20e26`; `/healthz` ok. The browser suite (now 18 tests, Inventory and Settings only) passed on the dev app and on production. Production was not hand-checked for the 404 on `/app/assemble`. Open items: none from this work; the leftover unused stale-stock message in `app/shopify/errors.ts` can be deleted any time.
 >
@@ -245,9 +252,9 @@ Re-run `dropaudit.sh` after any host change and compare with the last result.
 
 ### Future development (planned, not started)
 
-#### Barcode sheet printing
+#### Barcode sheet printing (SCRAPPED 2026-12-24, will not be built)
 
-Print scannable barcodes for the store's SKUs from inside the app. **Not built.** Today the only output is two one-off HTML files made outside the app from `Mini SKUs.csv` (`Mini_Barcodes.html`, a table, and `Mini_SKU_Pages.html`, one page per category), kept in `/Users/tigfox/Documents/River Sea/`. The pages and layout in `Mini_SKU_Pages.html` were approved and are the target: the category as the title, and each flavor's barcode, name and SKU spaced evenly down a letter-size page.
+**Scrapped by the owner on 2026-12-24; kept only as a record.** Print scannable barcodes for the store's SKUs from inside the app. **Not built.** Today the only output is two one-off HTML files made outside the app from `Mini SKUs.csv` (`Mini_Barcodes.html`, a table, and `Mini_SKU_Pages.html`, one page per category), kept in `/Users/tigfox/Documents/River Sea/`. The pages and layout in `Mini_SKU_Pages.html` were approved and are the target: the category as the title, and each flavor's barcode, name and SKU spaced evenly down a letter-size page.
 
 **Plan** (tests first, then code, then review, one PR; same process as the rest of the app):
 1. **Pure helpers (tested), in `app/lib/`:** group variants by category product (the `Mini Bars - X` product that holds the flavors), and build a Code 128 SVG for a SKU with `bwip-js` (a new dependency, rendered in the browser, nothing stored). Validate SKUs: blank or unsupported characters are reported, never drawn as an empty barcode.
