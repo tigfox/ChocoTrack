@@ -1,16 +1,12 @@
 // Opt-in check against a real dev store: `LIVE_STORE=<store>.myshopify.com npm run test:live`.
-// Reads the catalog, then assembles and disassembles one kit (net stock change: zero).
+// Reads the catalog and exercises the Inventory writes (each test restores what it changed).
 import { execFileSync } from 'node:child_process';
-import { listCollections, listKits, searchVariants } from './catalog';
-import { createKit } from './kits';
+import { listCollections, searchVariants } from './catalog';
 import { findFlaggedProductIds, loadInventoryReport, loadLevels, loadProducts, loadTransferSettings } from './trackedCatalog';
 import { saveVariantTargets, searchProductsForFlag, setProductFlag } from './inventoryWrites';
 import type { GraphqlClient } from './client';
 import { ShopifyApiError } from './errors';
-import { loadStock } from './inventory';
-import type { StockMap } from '../domain/types';
 import { listLocations } from './locations';
-import { handleRun } from '../lib/handleRun';
 import { handleInventory } from '../lib/handleInventory';
 import { loadVariantLabels } from './variantLabels';
 
@@ -33,100 +29,22 @@ const cliClient: GraphqlClient = async <T>(query: string, variables?: Readonly<R
 };
 
 describe.skipIf(!store)('live dev store', () => {
-  it('reads locations, collections, kits and minis', async () => {
-    const [locations, collections, kits, minis] = await Promise.all([
+  it('reads locations, collections and minis', async () => {
+    const [locations, collections, minis] = await Promise.all([
       listLocations(cliClient),
       listCollections(cliClient),
-      listKits(cliClient),
       searchVariants(cliClient, { text: 'caramel' }),
     ]);
-    const kitList = kits.variants;
     expect(locations.map((l) => l.name)).toEqual(expect.arrayContaining(['Warehouse', 'Factory', 'Market Store', 'Cafe']));
     expect(collections.map((c) => c.title)).toEqual(expect.arrayContaining(['Mini bars', 'Limited Editions', 'Dark Milks', 'Rare', 'Single Origin', 'Dark', 'Milk']));
-    // Kits are marked by the importer (--kits): the 12-bar sampler box and the 6-bar single-origin box.
-    expect(kitList.map((k) => [k.sku, k.kitSize])).toEqual(expect.arrayContaining([['BAR-SAM-DML', 12]]));
-    expect(kitList.map((k) => k.kitSize)).toContain(6);
     // A mini flavor is a variant of its category product, shown by its display name with the category under it.
     const rum = minis.variants.find((m) => m.sku === 'MIN-RCL-DMK');
     expect(rum).toMatchObject({ title: 'Rum Caramel', group: 'Dark Milks' });
     const peach = (await searchVariants(cliClient, { text: 'MIN-PCH-DMK' })).variants[0];
     expect(peach?.title).toBe('Peach IPA');
-    // Product images come through for the box preview and the pick list.
+    // Product images come through.
     expect(rum?.imageUrl?.startsWith('https://cdn.shopify.com/')).toBe(true);
   }, 60_000);
-
-  it('assembles then disassembles one 12-bar sampler box, restoring stock', async () => {
-    const [locations, kits, minis] = await Promise.all([
-      listLocations(cliClient),
-      listKits(cliClient),
-      searchVariants(cliClient, { text: 'MIN-', first: 12 }),
-    ]);
-    const kitList = kits.variants;
-    // The minis are stocked at the Factory (the importer puts 1500 of each there).
-    const warehouse = locations.find((l) => l.name === 'Factory');
-    const kit = kitList.find((k) => k.sku === 'BAR-SAM-DML');
-    if (!warehouse || !kit) throw new Error('seed data missing');
-    const perKit = Object.fromEntries(minis.variants.map((m) => [m.id, 1]));
-    const ids = [kit, ...minis.variants].map((v) => v.id);
-    const run = (mode: 'assemble' | 'disassemble', seenStock: StockMap) =>
-      handleRun(
-        cliClient,
-        { mode, kitId: kit.id, kitCount: 1, locationId: warehouse.id, perKit, seenStock, runId: crypto.randomUUID() },
-        mode,
-      );
-
-    const before = await loadStock(cliClient, ids);
-    const assembled = await run('assemble', before);
-    expect(assembled.result).toMatchObject({ ok: true });
-
-    const mid = await loadStock(cliClient, ids);
-    expect(mid[kit.id]?.[warehouse.id]).toBe((before[kit.id]?.[warehouse.id] ?? 0) + 1);
-
-    // A second submit with the old snapshot must be refused as stale, changing nothing.
-    const stale = await run('assemble', before);
-    expect(stale.result).toMatchObject({ ok: false, kind: 'conflict' });
-    expect(await loadStock(cliClient, ids)).toEqual(mid);
-
-    const disassembled = await run('disassemble', mid);
-    expect(disassembled.result).toMatchObject({ ok: true });
-    expect(await loadStock(cliClient, ids)).toEqual(before);
-  }, 180_000);
-
-  // Regression: a brand-new kit has no inventory level at the chosen location, so assembling must activate it
-  // (API 2026-07 requires an idempotency key on inventoryActivate).
-  it('assembles and disassembles a brand-new kit, then deletes it', async () => {
-    const [locations, minis] = await Promise.all([listLocations(cliClient), searchVariants(cliClient, { text: 'MIN-', first: 4 })]);
-    const warehouse = locations.find((l) => l.name === 'Factory');
-    if (!warehouse) throw new Error('seed data missing');
-    const sku = `LIVE-TEST-${Date.now()}`;
-    const kit = await createKit(cliClient, { title: `Live test ${sku}`, size: 4, sku });
-    const productId = await cliClient<{ productVariant: { product: { id: string } } }>(
-      'query($id: ID!) { productVariant(id: $id) { product { id } } }',
-      { id: kit.id },
-    ).then((d) => d.productVariant.product.id);
-    try {
-      const perKit = Object.fromEntries(minis.variants.map((m) => [m.id, 1]));
-      const ids = [kit.id, ...minis.variants.map((m) => m.id)];
-      const before = await loadStock(cliClient, ids);
-      const run = (mode: 'assemble' | 'disassemble', seenStock: StockMap) =>
-        handleRun(
-          cliClient,
-          { mode, kitId: kit.id, kitCount: 1, locationId: warehouse.id, perKit, seenStock, runId: crypto.randomUUID() },
-          mode,
-        );
-      expect((await run('assemble', Object.fromEntries(ids.map((id) => [id, before[id] ?? {}])))).result).toMatchObject({ ok: true });
-      const mid = await loadStock(cliClient, ids);
-      expect(mid[kit.id]?.[warehouse.id]).toBe(1);
-      expect((await run('disassemble', mid)).result).toMatchObject({ ok: true });
-      const after = await loadStock(cliClient, ids);
-      expect(after[kit.id]?.[warehouse.id]).toBe(0);
-      expect(minis.variants.map((m) => after[m.id]?.[warehouse.id])).toEqual(minis.variants.map((m) => before[m.id]?.[warehouse.id]));
-    } finally {
-      await cliClient('mutation($input: ProductDeleteInput!) { productDelete(input: $input) { deletedProductId userErrors { message } } }', {
-        input: { id: productId },
-      });
-    }
-  }, 240_000);
 
   // Inventory tracking: flag a product, save and guard targets, read the report. Draft transfers are not covered
   // here because the CLI token has no transfer scope; they are exercised through the running app.

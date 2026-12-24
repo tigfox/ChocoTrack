@@ -1,5 +1,7 @@
 # Refactor plan: ChocoTrack on the River Sea product structure
 
+> **Update (2026-12-23):** the kit parts of this plan (kit variants, linking an existing product as a kit, the `--kits` importer step) were removed together with Assemble, Disassemble and the Sampler Kits settings. The flavor names, categories and collections described here are still used. Kept as history.
+
 Written 2026-11-24, after the dev store `creeklakeconfections` was rebuilt from the live store's exports (branch `feat/river-sea-dev-import`).
 
 ## What changed in the data

@@ -1,9 +1,9 @@
 # ChocoTrack
 
-A Shopify embedded admin app with two parts. Shopify holds all records; the app stores only OAuth sessions.
+A Shopify embedded admin app for inventory. Shopify holds all records; the app stores only OAuth sessions.
 
 - **Inventory** (the main purpose): watch selected products against a minimum and maximum per location, flag what is low, and suggest transfers between locations as draft transfers in Shopify. Plan and status: [`inventory_tracker.md`](docs/inventory_tracker.md). The setup guide ([`inventory_onboarding_plan.md`](docs/inventory_onboarding_plan.md)) must be finished before alerts show. **Predictive Inventory** adds items expected to fall below their minimum by the weekly restock day (Friday by default), from recent sales, where it is switched on ([`predictive_inventory.md`](docs/predictive_inventory.md); needs the `read_orders` scope, approved in production 2026-12-07). Planned next: history graphs (see "Future development" in the tracker doc).
-- **Sampler Builder**: assembles and disassembles physical sampler kits (any size from 1 to 48 bars) from mini chocolate bar inventory, using one atomic `inventoryAdjustQuantities` call per run. Plan and status: [`sampler_builder.md`](docs/sampler_builder.md).
+- **Removed (2026-12-23):** the Assemble and Disassemble pages and the Sampler Kits settings (the former Sampler Builder). Their history, the hosting plan and the security review are still in [`sampler_builder.md`](docs/sampler_builder.md).
 
 | Folder | What |
 |---|---|
@@ -26,7 +26,7 @@ shopify app dev --config shopify.app.toml   # always name the dev config: the CL
 
 `start.sh` always names the dev config (`shopify.app.toml`), refuses to run if that config is not the dev app, and removes the dev preview when you press Ctrl+C. `./start.sh check` only verifies the setup; `./start.sh clean` removes a leftover preview. While it runs, open **ChocoTrack** (not *ChocoTrack Production*) in the dev store's admin; when it is stopped the dev app shows `https://example.com`, which is normal. Production only gets tested, reviewed code.
 
-Screens: **Inventory** (`/app/inventory`, the home page: read-only, with search and location choices; the header row, Product and a Total column stay in view while scrolling; **Predict Sales** shows the average units sold a week under each Total), **Assemble** (`/app/assemble`), **Disassemble** (`/app/disassemble`) and **Settings** (`/app/settings`: kits, categories, and one Inventory section with Tracked products (add products, targets, the Untracked switch), transfer sources, pack sizes, Predictive Inventory and the setup/reset card). Products are flagged for the Inventory report with the `choco_track.tracked` product metafield and given targets in the `choco_track.targets` variant metafield (both are set from the app). A kit is a variant whose product is tagged `choco-track-kit` and which has an integer metafield `choco_track.kit_size` (and optionally `choco_track.category`, a collection). Settings can mark an existing product as a kit (its inventory must be tracked) or create a new one. Mini bar flavors are variants of their category product (`Mini Bars - Rare`); a variant's `choco_track.display_name` metafield is the name shown in the app.
+Screens: **Inventory** (`/app/inventory`, the home page: read-only, with search and location choices; the header row, Product and a Total column stay in view while scrolling; **Predict Sales** shows the average units sold a week under each Total)) and **Settings** (`/app/settings`: one Inventory section with Tracked products (add products, targets, the Untracked switch), transfer sources, pack sizes, Predictive Inventory and the setup/reset card). Products are flagged for the Inventory report with the `choco_track.tracked` product metafield and given targets in the `choco_track.targets` variant metafield (both are set from the app). Older stores may still carry the `choco-track-kit` tag and the `choco_track.kit_size` and `choco_track.category` variant metafields from the removed kit feature; the app ignores them and never creates them. Mini bar flavors are variants of their category product (`Mini Bars - Rare`); a variant's `choco_track.display_name` metafield is the name shown in the app.
 
 ## Rebuild a development store from the River Sea export
 
@@ -37,8 +37,8 @@ shopify store auth --store <store>.myshopify.com --scopes read_products,write_pr
 npx esbuild scripts/import-river-sea.mjs --bundle --platform=node --format=esm --outfile=/tmp/import-river-sea.mjs
 node /tmp/import-river-sea.mjs <store>.myshopify.com products_export_1.csv "Mini SKUs.csv" inventory_export_1.csv            # dry run
 node /tmp/import-river-sea.mjs <store>.myshopify.com products_export_1.csv "Mini SKUs.csv" inventory_export_1.csv --probe    # create and remove one throwaway product
-node /tmp/import-river-sea.mjs <store>.myshopify.com products_export_1.csv "Mini SKUs.csv" inventory_export_1.csv --apply --confirm=<store>.myshopify.com --kits   # asks you to repeat the domain before deleting every product
-node /tmp/import-river-sea.mjs <store>.myshopify.com products_export_1.csv "Mini SKUs.csv" inventory_export_1.csv --finish --kits  # only collections, flavor names, published flags, kits
+node /tmp/import-river-sea.mjs <store>.myshopify.com products_export_1.csv "Mini SKUs.csv" inventory_export_1.csv --apply --confirm=<store>.myshopify.com   # asks you to repeat the domain before deleting every product
+node /tmp/import-river-sea.mjs <store>.myshopify.com products_export_1.csv "Mini SKUs.csv" inventory_export_1.csv --finish  # only collections, flavor names, published flags
 ```
 
 It expects locations named Warehouse, Factory, Market Store and Cafe (the live store's Myterra Warehouse, Reston, Union Market and Chantilly). Save a snapshot of the store before `--apply`. The export's `Published` column is applied to the Online Store channel (needs the `read_publications`/`write_publications` scopes above; without them that step is skipped with a warning).
@@ -49,7 +49,7 @@ It expects locations named Warehouse, Factory, Market Store and Cafe (the live s
 scripts/check.sh                                     # everything below in one go (what the pre-push hook and deploy run)
 npm run typecheck && npm run lint && npm run build   # in choco-track/
 npm run test:coverage                                # unit and render tests, 80% gate (1,100 tests, 99% lines)
-LIVE_STORE=<store>.myshopify.com npm run test:live  # real queries + an assemble/disassemble round trip (net zero)
+LIVE_STORE=<store>.myshopify.com npm run test:live  # real queries and the Inventory writes (each test restores what it changes)
 ```
 
 Turn on the pre-push hook once per clone: `git config core.hooksPath .githooks` (`./start.sh check` says whether it is on). The shell scripts have their own tests: `scripts/tests/shell-scripts.test.sh`.

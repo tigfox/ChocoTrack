@@ -1,14 +1,13 @@
 // Replaces every product in a DEVELOPMENT store with the River Sea product export, then sets starting stock.
 // Refuses to run against a store that is not a partner development store. Without --apply it only validates and prints a summary.
-// --finish skips the delete and import: it only syncs the collections, flavor names and published flags (and, with --kits, marks the kit variants) on the store as it is.
-// Usage: npx esbuild scripts/import-river-sea.mjs --bundle --platform=node --format=esm --outfile=/tmp/import-river-sea.mjs && node /tmp/import-river-sea.mjs <store>.myshopify.com <products_export.csv> <Mini SKUs.csv> <inventory_export.csv> [--apply --confirm=<store> | --finish] [--kits]
+// --finish skips the delete and import: it only syncs the collections, flavor names and published flags on the store as it is.
+// Usage: npx esbuild scripts/import-river-sea.mjs --bundle --platform=node --format=esm --outfile=/tmp/import-river-sea.mjs && node /tmp/import-river-sea.mjs <store>.myshopify.com <products_export.csv> <Mini SKUs.csv> <inventory_export.csv> [--apply --confirm=<store> | --finish]
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { csvToRecords, parseCsv } from "../app/lib/csvParse";
 import { groupProducts } from "../app/lib/riverSeaExport";
 import { buildProductSetInput } from "../app/lib/riverSeaProductSet";
 import { collectionSpecs, MINI_CATEGORIES, STALE_COLLECTION_TITLES } from "../app/lib/riverSeaCollections";
-import { KIT_SIZE_METAFIELD, KIT_TAG, kitSizeFor } from "../app/lib/riverSeaKits";
 import { miniDisplayName, nonMiniTitles } from "../app/lib/riverSeaNames";
 import { DISPLAY_NAME_METAFIELD } from "../app/shopify/catalog";
 import { parseInventory, actualStockKey } from "../app/lib/riverSeaInventory";
@@ -19,7 +18,7 @@ const [store, exportPath, skuPath, inventoryPath, ...flags] = process.argv.slice
 const apply = flags.includes("--apply");
 // A plain shop domain only: anything starting with "-" could be read as a CLI flag.
 if (!/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(store ?? "") || !exportPath || !skuPath || !inventoryPath) {
-  console.error("Usage: node scripts/import-river-sea.mjs <store>.myshopify.com <products_export.csv> <Mini SKUs.csv> <inventory_export.csv> [--apply --confirm=<store>.myshopify.com | --finish] [--kits]");
+  console.error("Usage: node scripts/import-river-sea.mjs <store>.myshopify.com <products_export.csv> <Mini SKUs.csv> <inventory_export.csv> [--apply --confirm=<store>.myshopify.com | --finish]");
   process.exit(1);
 }
 
@@ -111,24 +110,6 @@ async function syncPublished() {
   console.log(`Published flags synced (${changed} changed).`);
 }
 
-// Kits on an already-imported store: tag each kit product and set the size on the variant.
-async function markKitsInStore() {
-  for (const p of products) {
-    const sizes = new Map(p.variants.flatMap((v) => (kitSizeFor(p, v) === undefined ? [] : [[v.optionValues.join("\u0000"), kitSizeFor(p, v)]])));
-    if (sizes.size === 0) continue;
-    const found = run("query($h: String!) { productByHandle(handle: $h) { id tags variants(first: 50) { nodes { id selectedOptions { value } } } } }", { h: p.handle }).productByHandle;
-    if (!found) throw new Error(`Store has no product ${p.handle}; run --apply first`);
-    if (!found.tags.includes(KIT_TAG)) userErrors(`tag ${p.handle}`, run("mutation($id: ID!, $tags: [String!]!) { tagsAdd(id: $id, tags: $tags) { userErrors { field message } } }", { id: found.id, tags: [KIT_TAG] }, true).tagsAdd.userErrors);
-    const metafields = found.variants.nodes.flatMap((v) => {
-      const size = sizes.get(v.selectedOptions.map((o) => o.value).join("\u0000"));
-      return size === undefined ? [] : [{ ownerId: v.id, namespace: KIT_SIZE_METAFIELD.namespace, key: KIT_SIZE_METAFIELD.key, type: "number_integer", value: String(size) }];
-    });
-    if (metafields.length === 0) continue;
-    userErrors(`kit sizes ${p.handle}`, run("mutation($m: [MetafieldsSetInput!]!) { metafieldsSet(metafields: $m) { userErrors { field message } } }", { m: metafields }, true).metafieldsSet.userErrors);
-    console.log(`marked ${metafields.length} kit variant(s) on ${p.handle}`);
-  }
-}
-
 // 1. Safety: only ever touch a development store.
 const shop = run("{ shop { name myshopifyDomain plan { partnerDevelopment } } }").shop;
 if (shop.myshopifyDomain !== store || !shop.plan.partnerDevelopment) {
@@ -160,15 +141,10 @@ const actual = parseInventory(csvToRecords(parseCsv(readFileSync(inventoryPath, 
 const stockFor = (p, v) => planStock(p, v, locations, random, actual.get(actualStockKey(p.handle, v.optionValues)));
 const titles = nonMiniTitles(products);
 const displayNameFor = (p, v) => miniDisplayName(p, v, titles);
-const markKits = flags.includes("--kits");
-const inputs = products.map((p) => ({ handle: p.handle, input: buildProductSetInput(p, { categoryIds, stockFor, displayNameFor, ...(markKits ? { kitSizeFor } : {}) }) }));
+const inputs = products.map((p) => ({ handle: p.handle, input: buildProductSetInput(p, { categoryIds, stockFor, displayNameFor) }) }));
 const specs = collectionSpecs(products);
 
 const variants = products.flatMap((p) => p.variants);
-if (markKits) {
-  const kits = products.flatMap((p) => p.variants.flatMap((v) => (kitSizeFor(p, v) === undefined ? [] : [`${p.handle} / ${v.optionValues.join(" ")} = ${kitSizeFor(p, v)}`])));
-  console.log(`Kits to mark (${kits.length}):\n  ${kits.join("\n  ")}`);
-}
 console.log(`Parsed ${products.length} products, ${variants.length} variants, ${variants.filter((v) => v.sku).length} with SKUs, ${variants.filter((v) => v.tracked).length} tracked.`);
 if (flags.includes("--probe")) {
   // Creates one product (the first mini bars category) under a throwaway handle, reads it back, then deletes it.
@@ -187,13 +163,12 @@ if (flags.includes("--probe")) {
 if (flags.includes("--finish")) {
   await syncCollections();
   await writeDisplayNamesInStore();
-  if (markKits) await markKitsInStore();
   await syncPublished();
-  console.log("Finished collections, flavor names and published flags" + (markKits ? " and kits." : "."));
+  console.log("Finished collections, flavor names and published flags.");
   process.exit(0);
 }
 if (!apply) {
-  console.log("Dry run only. Re-run with --apply to delete the store's products and import these (or --finish to only sync collections and kits).");
+  console.log("Dry run only. Re-run with --apply to delete the store's products and import these (or --finish to only sync collections, flavor names and published flags).");
   process.exit(0);
 }
 

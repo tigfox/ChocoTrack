@@ -1,5 +1,8 @@
 # @shopify/shopify-app-template-react-router
 
+## 2026.12.23
+- Remove the Assemble and Disassemble pages (`/app/assemble`, `/app/disassemble`, `/app/api/run`) and the Sampler Kits section of Settings (`/app/api/kit-settings`), with the code only they used: the run screen, pick list, box preview, `shopify/kits.ts`, `shopify/submit.ts`, `shopify/inventory.ts` (inventory adjust and activate), the kit helpers in `catalog.ts`, and the River Sea importer's `--kits` step. Nothing creates the `choco-track-kit` tag or the `choco_track.kit_size` and `choco_track.category` metafields any more; existing ones are left alone. Access scopes are unchanged (`write_inventory` is now unused and can go with the next scope change). The saved browser choices (`choco-track:prefs`) keep only the hidden Inventory columns; older fields are ignored.
+
 ## 2026.12.24
 - Update the React Router family (`react-router`, `@react-router/dev`, `fs-routes`, `node`, `serve`) from the 7.18.2 pin to **7.18.8** (clears the ReDoS, open-redirect, CSRF, XSS and turbo-stream prototype-pollution advisories). The reason for the pin is handled in `react-router.config.ts`: `allowedActionOrigins` lists the production host (`chocotrack.franson.nyc`) and the host of `SHOPIFY_APP_URL` (the dev tunnel under `shopify app dev`), built by `app/lib/actionOrigins.ts` (tested; no wildcards). The list is baked into the build, so the production host is a constant.
 - Update `@shopify/shopify-app-react-router` to 4.0.8, `@shopify/shopify-app-session-storage-prisma` to 11.0.8, `@shopify/app-bridge-react` to 4.3.1, `@shopify/app-bridge-types` to 0.7.5, `@typescript-eslint/*` to 8.77, vitest and coverage to 5.1.2.

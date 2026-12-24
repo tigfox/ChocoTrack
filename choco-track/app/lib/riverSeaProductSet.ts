@@ -1,6 +1,5 @@
 import type { ExportProduct, ExportVariant } from './riverSeaExport';
 import { DISPLAY_NAME_METAFIELD } from '../shopify/catalog';
-import { KIT_SIZE_METAFIELD, KIT_TAG } from './riverSeaKits';
 import type { StockLine } from './riverSeaStock';
 
 export type ProductSetContext = {
@@ -9,8 +8,6 @@ export type ProductSetContext = {
   readonly stockFor: (product: ExportProduct, variant: ExportVariant) => readonly StockLine[];
   /** A name to show for this variant, stored in its choco_track.display_name metafield. */
   readonly displayNameFor?: (product: ExportProduct, variant: ExportVariant) => string | undefined;
-  /** Size of the kit this variant should be marked as, if any (tags the product and sets the variant metafield). */
-  readonly kitSizeFor?: (product: ExportProduct, variant: ExportVariant) => number | undefined;
 };
 export type ProductSetInput = Record<string, unknown> & { readonly variants: readonly Record<string, unknown>[] };
 
@@ -19,10 +16,8 @@ const unique = <T>(list: readonly T[]): readonly T[] => [...new Set(list)];
 
 const buildVariant = (product: ExportProduct, v: ExportVariant, ctx: ProductSetContext): Record<string, unknown> => {
   const stock = ctx.stockFor(product, v);
-  const kitSize = ctx.kitSizeFor?.(product, v);
   const displayName = ctx.displayNameFor?.(product, v);
   const metafields = [
-    ...(kitSize !== undefined ? [{ ...KIT_SIZE_METAFIELD, type: 'number_integer', value: String(kitSize) }] : []),
     ...(displayName !== undefined ? [{ ...DISPLAY_NAME_METAFIELD, type: 'single_line_text_field', value: displayName }] : []),
   ];
   return {
@@ -53,7 +48,6 @@ export const buildProductSetInput = (product: ExportProduct, ctx: ProductSetCont
     ...[...product.images].sort((a, b) => a.position - b.position).map((i) => i.src),
     ...product.variants.map((v) => v.image).filter(Boolean),
   ]);
-  const hasKit = product.variants.some((v) => ctx.kitSizeFor?.(product, v) !== undefined);
   const altBySrc = new Map(product.images.map((i) => [i.src, i.alt]));
   return {
     handle: product.handle,
@@ -61,7 +55,7 @@ export const buildProductSetInput = (product: ExportProduct, ctx: ProductSetCont
     descriptionHtml: product.bodyHtml,
     vendor: product.vendor,
     productType: product.type,
-    tags: hasKit ? [...new Set([...product.tags, KIT_TAG])] : product.tags,
+    tags: product.tags,
     status: product.status,
     ...(category ? { category } : {}),
     ...(product.giftCard ? { giftCard: true } : {}),
