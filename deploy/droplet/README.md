@@ -66,9 +66,9 @@ After a pull request is merged into `main`:
 
 ```bash
 git checkout main && git pull
-export DROPLET_HOST=<droplet-ip-or-hostname>
-deploy/local-deploy.sh --dry-run   # guards, key check and checks only; builds nothing
-deploy/local-deploy.sh
+deploy/local-deploy.sh --host <droplet-ip-or-hostname> --dry-run   # guards, key check and checks only; builds nothing
+deploy/local-deploy.sh --host <droplet-ip-or-hostname>
+# (setting DROPLET_HOST instead of --host still works; --host wins if both are given)
 ```
 
 The script refuses unless you are on `main`, the tree is clean and `HEAD` equals `origin/main`, and the deploy key exists with mode 600 or 400; runs `scripts/check.sh`; builds the `linux/amd64` image and pushes it; prints the commit, image digest and host; and asks `Deploy this to production? [y/N]`. On yes it runs `ssh -i <key> deploy@<droplet> "deploy <sha> <digest>"`, which the forced command hands to `deploy.sh`. `deploy.sh` pulls that exact digest, waits for the app's health check, records it in `releases.log`, and rolls back to the previous image if the new one is not healthy. To change the compose file, Caddyfile or scripts on the host, merge the change and run `deploy/droplet/push-stack.sh` yourself. A first build on Apple Silicon is emulated and can take a few minutes; later builds reuse Docker's cache.
