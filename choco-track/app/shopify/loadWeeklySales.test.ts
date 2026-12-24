@@ -15,13 +15,13 @@ const page = (hasNextPage = false) => ({ orders: { nodes: [order], pageInfo: { h
 describe('loadWeeklySales', () => {
   it('reads nothing when nothing is tracked', async () => {
     const client = routedClient({});
-    expect(await loadWeeklySales(client, [], DEFAULT_PREDICTIVE, NOW)).toEqual({ weekly: {} });
+    expect(await loadWeeklySales(client, [], DEFAULT_PREDICTIVE, NOW)).toEqual({ weekly: {}, byLocation: {} });
     expect(client.calls).toHaveLength(0);
   });
   it('averages sales from every location over the lookback, with Predictive Inventory off', async () => {
     const client = routedClient({ 'query SalesHistory': page() });
     expect(DEFAULT_PREDICTIVE.enabledLocationIds).toEqual([]);
-    expect(await loadWeeklySales(client, [variant], DEFAULT_PREDICTIVE, NOW)).toEqual({ weekly: { [variant.id]: 8 } });
+    expect(await loadWeeklySales(client, [variant], DEFAULT_PREDICTIVE, NOW)).toEqual({ weekly: { [variant.id]: 8 }, byLocation: { [variant.id]: { [L1]: 6, [L2]: 2 } } });
   });
   it('uses the lookback weeks from the settings', async () => {
     const client = routedClient({ 'query SalesHistory': page() });
@@ -35,6 +35,7 @@ describe('loadWeeklySales', () => {
     const out = await loadWeeklySales(client, [variant], DEFAULT_PREDICTIVE, NOW);
     expect(out.weekly[variant.id]).toBe((200 * 32) / 2);
     expect(out.note).toMatch(/14 days/);
+    expect(out.byLocation[variant.id]?.[L1]).toBe((200 * 24) / 2);
   });
   it('says so when the orders read may be short', async () => {
     const out = await loadWeeklySales(routedClient({ 'query SalesHistory': page(true) }), [variant], DEFAULT_PREDICTIVE, NOW);
@@ -52,6 +53,7 @@ describe('loadWeeklySales', () => {
     const client = routedClient({ 'query SalesHistory': new ShopifyApiError('Access denied for orders field') });
     const out = await loadWeeklySales(client, [variant], DEFAULT_PREDICTIVE, NOW);
     expect(out.weekly).toEqual({});
+    expect(out.byLocation).toEqual({});
     expect(out.failed).toBe(true);
     expect(out.note).toMatch(/Weekly sales could not be read/);
     expect(out.note).toMatch(/permission/);
@@ -64,6 +66,7 @@ describe('loadWeeklySales', () => {
       const out = await loadWeeklySales(client, [variant], DEFAULT_PREDICTIVE, NOW, sim);
       expect(out.weekly[variant.id]).toBe(6); // 50% of a maximum of 12
       expect(out.note).toMatch(/Simulated sales/);
+      expect(out.byLocation[variant.id]).toEqual({ [L1]: 6 }); // the simulated rate applies at each location with a target
       expect(client.calls).toHaveLength(0);
     });
     it('ignores how new a variant is', async () => {
@@ -72,7 +75,7 @@ describe('loadWeeklySales', () => {
     });
     it('reads real orders when it is switched off', async () => {
       const out = await loadWeeklySales(routedClient({ 'query SalesHistory': page() }), [variant], DEFAULT_PREDICTIVE, NOW, { ...sim, enabled: false });
-      expect(out).toEqual({ weekly: { [variant.id]: 8 } });
+      expect(out).toEqual({ weekly: { [variant.id]: 8 }, byLocation: { [variant.id]: { [L1]: 6, [L2]: 2 } } });
     });
   });
 });

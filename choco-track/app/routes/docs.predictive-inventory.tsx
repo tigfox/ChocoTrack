@@ -63,18 +63,19 @@ export default function PredictivePage() {
 
       <h2 id="predict-sales">Predict Sales</h2>
       <p>
-        <strong>Predict Sales</strong>, beside Refresh on the Inventory page, reads recent orders and shows the average units sold a week, in all locations, in a small line under each
-        variant&rsquo;s <strong>Total</strong>. It works even when Predictive Inventory is off.
+        <strong>Predict Sales</strong>, beside Refresh on the Inventory page, reads recent orders and shows the average units sold a week in a small line under each
+        variant&rsquo;s <strong>Total</strong> (all locations), and in each location&rsquo;s cell, to the right of the count. It works even when Predictive Inventory is off.
       </p>
       <Figure
         file="12-predict-sales.png"
-        alt="The Inventory table after pressing Predict Sales, with a small line reading about 1 per week under the Total of 321 for Cherry Blossom Dark"
-        caption="After Predict Sales, a small line under Total shows the average units sold a week in all locations."
+        alt="The Inventory table after pressing Predict Sales: a small line under the Total of 321 for Cherry Blossom Dark, and a small figure such as about 40 per week to the right of the count in each location cell"
+        caption="After Predict Sales, a small line under Total shows the average units sold a week in all locations, and each location shows its own figure to the right of its count."
       />
       <ul>
         <li><code>≈12/wk</code> is about 12 a week. <code>&lt;1/wk</code> is under one. <code>0/wk</code> is none.</li>
         <li><code>-</code> means not enough history yet (less than the Minimum history setting).</li>
-        <li>It uses the same lookback, adds up every location, and ignores the location checkboxes.</li>
+        <li>The line under Total adds up every location and ignores the location checkboxes. A location&rsquo;s own figure is for that location only, so it goes away with its column. Each figure is rounded on its own, so a row&rsquo;s locations may not add up exactly to its Total (a location with more returns than sales also counts as none).</li>
+        <li>It uses the same lookback and the same rule everywhere, and matches the weekly average Suggest transfers uses for that location.</li>
         <li>The numbers stay until you press <strong>Refresh</strong>.</li>
       </ul>
       <p>If orders cannot be read (for example the permission is not approved yet), a warning says so and the table is unchanged.</p>

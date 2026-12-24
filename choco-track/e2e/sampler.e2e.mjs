@@ -467,6 +467,66 @@ describe('Inventory: Predict Sales', () => {
     assert.equal(await app().locator('.inv-weekly').count(), 0, 'Refresh clears the estimates');
   });
 
+  it('shows each location\'s weekly figure to the right of its count, in the same small light text as Total', async () => {
+    await open('inventory');
+    await app().waitForSelector('.inv-scroll', { state: 'attached', timeout: 30_000 });
+    await secondary().filter({ hasText: 'Predict Sales' }).first().evaluate((el) => el.click());
+    await app().waitForSelector('td.inv-cell .inv-weekly', { state: 'attached', timeout: 90_000 });
+    const cells = await app().locator('tbody td.inv-cell .inv-count-row').evaluateAll((rows) =>
+      rows.map((row) => {
+        // s-text has no box of its own, so measure its text.
+        const range = document.createRange();
+        range.selectNodeContents(row.firstElementChild);
+        const count = range.getBoundingClientRect();
+        const weekly = row.querySelector('.inv-weekly');
+        const w = weekly.getBoundingClientRect();
+        const style = getComputedStyle(weekly);
+        const total = document.querySelector('td.inv-total .inv-weekly');
+        if (!total) throw new Error('no weekly line under Total to compare with');
+        const ts = getComputedStyle(total);
+        return {
+          label: weekly.textContent.trim(),
+          geometry: { count: [count.left, count.right, count.top, count.bottom].map(Math.round), weekly: [w.left, w.right, w.top, w.bottom].map(Math.round), display: getComputedStyle(row).display },
+          right: w.left >= count.right - 1,
+          sameLine: w.top < count.bottom && w.bottom > count.top,
+          sameStyle: style.fontSize === ts.fontSize && style.color === ts.color,
+          small: parseFloat(style.fontSize) < 13,
+          fits: row.scrollWidth <= row.clientWidth + 1,
+        };
+      }),
+    );
+    assert.ok(cells.length > 0, 'location cells show a weekly figure');
+    assert.ok(cells.every((c) => /^(≈\d+\/wk|<1\/wk|0\/wk|-)$/.test(c.label)), `labels (${cells.slice(0, 5).map((c) => c.label)})`);
+    assert.ok(cells.every((c) => c.right && c.sameLine), `the figure is to the right of the count, on the same line (${JSON.stringify(cells.find((c) => !(c.right && c.sameLine)))})`);
+    assert.ok(cells.every((c) => c.sameStyle && c.small), 'same size and color as the line under Total, and smaller than the count');
+    assert.ok(cells.every((c) => c.fits), 'nothing clips inside a cell');
+    // Total is untouched: still 72px wide with its own line.
+    const total = await box().evaluate((el) => el.querySelector('thead th.inv-total').getBoundingClientRect().width);
+    assert.ok(Math.abs(total - 72) <= 1, `Total stays 72px (${total})`);
+  });
+
+  it('removes a hidden location\'s figures with its column, and leaves Total alone', async () => {
+    await open('inventory');
+    await app().waitForSelector('.inv-scroll', { state: 'attached', timeout: 30_000 });
+    await secondary().filter({ hasText: 'Predict Sales' }).first().evaluate((el) => el.click());
+    await app().waitForSelector('td.inv-cell .inv-weekly', { state: 'attached', timeout: 90_000 });
+    const columns = () => app().locator('thead th[scope="col"]').count();
+    const figures = () => app().locator('tbody td.inv-cell .inv-weekly').count();
+    const totals = () => app().locator('tbody td.inv-total .inv-weekly').allInnerTexts();
+    const [cols, figs, tot] = [await columns(), await figures(), await totals()];
+    const names = await app().locator('thead th[scope="col"]').allInnerTexts();
+    const hide = names.map((n) => n.trim()).filter((n) => !['Product', 'Total'].includes(n))[0];
+    const checkbox = app().locator(`s-checkbox[label="${hide}"]`).first(); // the first location column, whatever it is called
+    await checkbox.evaluate((el) => el.click());
+    await page.waitForTimeout(1_500);
+    assert.equal(await columns(), cols - 1, 'the column is hidden');
+    assert.ok((await figures()) < figs, 'its figures go with it');
+    assert.deepEqual(await totals(), tot, 'Total does not change');
+    await checkbox.evaluate((el) => el.click());
+    await page.waitForTimeout(1_000);
+    assert.equal(await figures(), figs, 'the figures come back with the column');
+  });
+
   it('does not change when a location is hidden (it counts every location, like Total)', async () => {
     await open('inventory');
     await app().waitForSelector('.inv-scroll', { state: 'attached', timeout: 30_000 });

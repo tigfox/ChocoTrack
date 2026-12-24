@@ -259,12 +259,13 @@ describe('handleInventory', () => {
       const out = await handleInventory(routedClient(reportRoutes(sales)), { intent: 'loadWeeklySales' });
       expect(out).toMatchObject({ ok: true, message: 'Weekly sales ready.' });
       expect(out.ok && out.weeklySales?.[V]).toBe(7);
+      expect(out.ok && out.weeklySalesByLocation?.[V]).toEqual({ [M]: 7 });
     });
     it('answers with a note, not a failure, when orders cannot be read', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => undefined);
       const denied = { 'query SalesHistory': new ShopifyApiError('Access denied for orders field. Required access: `read_orders` access scope.') };
       const out = await handleInventory(routedClient(reportRoutes(denied)), { intent: 'loadWeeklySales' });
-      expect(out).toMatchObject({ ok: true, weeklySales: {}, weeklySalesFailed: true, weeklySalesNote: expect.stringContaining('Weekly sales could not be read') });
+      expect(out).toMatchObject({ ok: true, weeklySales: {}, weeklySalesByLocation: {}, weeklySalesFailed: true, weeklySalesNote: expect.stringContaining('Weekly sales could not be read') });
       vi.restoreAllMocks();
     });
     it('fails with a message when the products cannot be read', async () => {

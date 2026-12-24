@@ -143,6 +143,72 @@ describe("InventoryTable weekly sales line", () => {
   });
 });
 
+describe("InventoryTable weekly sales beside each location's count", () => {
+  const weekly = { mini: 12.4, full: 3, h: undefined };
+  const byLocation = { mini: { [W]: 9, [M]: 0.3 }, full: { [W]: 3 }, h: {} };
+  const table = (props: Partial<Parameters<typeof InventoryTable>[0]> = {}) =>
+    renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} alerts weeklySales={weekly} weeklyByLocation={byLocation} {...props} />);
+  const cell = (html: string, variant: string, location: string) => {
+    const row = html.split("<tr").find((r) => r.includes(`SKU-${variant}<`)) ?? "";
+    const names = [...html.matchAll(/<th scope="col">([^<]*)<\/th>/g)].map((m) => m[1]);
+    return row.split("<td").slice(2)[names.indexOf(location)] ?? "";
+  };
+
+  it("shows nothing in the cells until Predict Sales has run", () => {
+    const html = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} alerts />);
+    expect(html).not.toContain("<div class=\"inv-count-row\"");
+    expect(html).not.toContain('class="inv-weekly"');
+  });
+  it("puts the figure to the right of the count, in the same line", () => {
+    expect(cell(table(), "mini", "Warehouse")).toContain('<div class="inv-count-row"><s-text type="strong">450</s-text><span class="inv-weekly"');
+    expect(cell(table(), "mini", "Warehouse")).toContain("≈9/wk</span>");
+  });
+  it("uses the same smaller, lighter style as the line under Total", () => {
+    expect(cell(table(), "mini", "Warehouse")).toContain('class="inv-weekly"');
+    expect(table()).toMatch(/\.inv-table \.inv-weekly \{[^}]*font-size: 11px[^}]*color: #6d7175/);
+    expect(table()).toMatch(/\.inv-count-row \{[^}]*display: flex[^}]*align-items: baseline/);
+  });
+  it("shows <1/wk for a small figure and 0/wk for a location that sold nothing", () => {
+    expect(cell(table(), "mini", "Market Store")).toContain("&lt;1/wk");
+    expect(cell(table(), "full", "Warehouse")).toContain("≈3/wk");
+    const none = table({ weeklySales: { mini: 4 }, weeklyByLocation: { mini: { [W]: 4 } } });
+    expect(cell(none, "mini", "Market Store")).toContain("0/wk");
+  });
+  it("shows a dash, with the reason, for an item with too little history", () => {
+    const html = cell(table(), "h", "Warehouse");
+    expect(html).toContain('<span class="inv-weekly" title="Not enough sales history for an estimate">-</span>');
+  });
+  it("explains the figure in a tooltip", () => {
+    expect(cell(table(), "mini", "Warehouse")).toContain('title="Average units sold a week at this location over the lookback (Predict Sales)"');
+  });
+  it("keeps the Low badge and the left mark next to the figure", () => {
+    const html = cell(table(), "mini", "Market Store");
+    expect(html).toContain('class="inv-cell inv-low"');
+    expect(html).toContain("Low</s-badge>");
+    expect(html).toContain("&lt;1/wk");
+  });
+  it("shows it in a cell with no target when the location is stocked or sold something, and not in an empty one", () => {
+    const stocked = table({ weeklySales: { full: 3 }, weeklyByLocation: { full: { [M]: 2 } } });
+    expect(cell(stocked, "full", "Market Store")).toContain("≈2/wk"); // sold here, no target
+    const empty = cell(table(), "full", "Market Store"); // never stocked, never sold: nothing to say
+    expect(empty).toContain("no target");
+    expect(empty).not.toContain("inv-weekly");
+  });
+  it("shows only the Total line when the server sent no per-location figures", () => {
+    const html = table({ weeklyByLocation: undefined });
+    expect(html).toContain("≈12/wk");
+    expect(html).not.toContain("<div class=\"inv-count-row\"");
+  });
+  it("leaves the editing cells alone", () => {
+    const html = table({ onSave: noop });
+    expect(html).not.toContain("<div class=\"inv-count-row\"");
+    expect(html).toContain("≈12/wk"); // the Total line is still there
+  });
+  it("adds a sentence about it to the Total header tooltip", () => {
+    expect(table()).toMatch(/title="[^"]*Each location shows its own average beside its count/);
+  });
+});
+
 describe("InventoryTable total column", () => {
   it("puts a pinned Total column right after Product, counting every location", () => {
     const html = renderToStaticMarkup(<InventoryTable groups={groups()} locations={locations} alerts />);
