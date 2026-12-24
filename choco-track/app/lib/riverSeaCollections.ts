@@ -1,6 +1,6 @@
 import type { ExportProduct } from './riverSeaExport';
 
-/** The mini bar categories: each is one product whose variants are the flavors. `title` is the collection (kit category) name. */
+/** The mini bar categories: each is one product whose variants are the flavors. `title` is the collection name. */
 export const MINI_CATEGORIES = [
   { title: 'Limited Editions', handle: 'mini-bars-limited-editions' },
   { title: 'Dark Milks', handle: 'mini-bars-dark-milks' },
@@ -28,8 +28,8 @@ export interface CollectionSpec {
 }
 
 /**
- * Smart collections to create: "Mini bars" (every product titled "Mini Bars - ...", the picker's default)
- * and one per mini category holding that category's product, so a kit category picks its flavors.
+ * Smart collections to create: "Mini bars" (every product titled "Mini Bars - ...")
+ * and one per mini category holding that category's product.
  */
 export const collectionSpecs = (products: readonly Pick<ExportProduct, 'handle' | 'title'>[]): readonly CollectionSpec[] => [
   { title: MINI_COLLECTION_TITLE, rules: [{ column: 'TITLE', relation: 'CONTAINS', condition: MINI_PRODUCT_PREFIX }] },

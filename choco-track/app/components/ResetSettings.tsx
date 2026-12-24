@@ -9,7 +9,7 @@ interface Props {
 }
 
 /**
- * The reset part of the combined setup card. Puts every ChocoTrack setting back to a first-time state (products, inventory counts and kits are untouched).
+ * The reset part of the combined setup card. Puts every ChocoTrack setting back to a first-time state (products and inventory counts are untouched).
  * It is destructive and cannot be undone, so it asks first, in a modal that names the consequences.
  */
 export function ResetSettings({ onReset }: Props) {
@@ -40,7 +40,7 @@ export function ResetSettings({ onReset }: Props) {
       <s-stack gap="base">
         <s-heading>Reset all settings</s-heading>
         <s-paragraph color="subdued">
-          Start over as if ChocoTrack were just installed. This clears the tracked products, targets, transfer sources and pack sizes, and restarts the setup guide. Products, inventory counts and kits are not changed.
+          Start over as if ChocoTrack were just installed. This clears the tracked products, targets, transfer sources and pack sizes, and restarts the setup guide. Products and inventory counts are not changed.
         </s-paragraph>
         {message && <s-banner tone="success">{message}</s-banner>}
         <div>
@@ -50,7 +50,7 @@ export function ResetSettings({ onReset }: Props) {
       <s-modal ref={modal} heading="Reset all settings?">
         <s-stack gap="base">
           <s-text>This clears the list of tracked products, all minimum and maximum targets and the Untracked switches. It also clears transfer sources and pack sizes, and restarts the setup guide, so alerts stay off until it is finished again.</s-text>
-          <s-text>Products, inventory counts, kits and collections are not changed.</s-text>
+          <s-text>Products, inventory counts and collections are not changed.</s-text>
           <s-text tone="caution">This action cannot be undone.</s-text>
           {error && <s-text tone="critical">{error}</s-text>}
         </s-stack>

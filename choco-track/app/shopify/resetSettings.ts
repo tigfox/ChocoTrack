@@ -70,7 +70,7 @@ export interface ResetResult {
 }
 
 /**
- * Puts the store back to a first-time state, keeping products, inventory, kits and collections: no flagged products, no
+ * Puts the store back to a first-time state, keeping products, inventory and collections: no flagged products, no
  * targets, no Untracked switches, no transfer sources, default pack sizes, Predictive Inventory off with default tunables, and the setup guide not complete.
  * The guide is set back first, so a failure part-way leaves alerts off, never half-reset alerts on.
  */
