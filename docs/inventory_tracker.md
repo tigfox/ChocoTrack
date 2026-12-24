@@ -249,6 +249,7 @@ Plan and decisions: [`predict_sales_button.md`](predict_sales_button.md). A **Pr
 - **When it reads:** only when pressed (an orders read is the expensive part), behind a "working" dialog that closes itself. The numbers stay until **Refresh**, which clears them. It is its own request (`loadWeeklySales`), separate from Suggest transfers.
 - **Failures:** if orders cannot be read (for example `read_orders` is not approved yet on production) a warning banner says so and the table is unchanged. A read that Shopify slowed, a read that stopped early, or simulated sales (dev app) show an info banner.
 - **Layout:** the Total column is 72px wide now (was 56px) so the line fits; Product stays 220px.
+- **Per location (2026-12-24, [`predict_sales_per_location.md`](predict_sales_per_location.md)):** each location cell also shows that location's average, to the right of the in-stock count, in the same small light text (`.inv-weekly`). Same single orders read; the per-item figure is these numbers added up. `0/wk` when a location sold nothing, `-` when the item has too little history; hidden columns show nothing; not shown while editing targets.
 - **Same limits as Predictive Inventory** (see `predictive_inventory.md`, Known limitations). A read that stops early is averaged over the days it covered, and only shipped or partly shipped orders are read.
 
 ## Future development (planned, not started)

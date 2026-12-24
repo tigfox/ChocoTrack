@@ -260,7 +260,7 @@ function LoadedInventory({ report, shopHandle, refreshing, onRefresh }: LoadedPr
         ) : (
           <s-section>
             <s-stack gap="base">
-              <InventoryTable groups={limitGroups(groups, limit)} locations={visibleLocations} alerts={alerts} roomForWeekly {...(predictSales.weekly ? { weeklySales: predictSales.weekly } : {})} />
+              <InventoryTable groups={limitGroups(groups, limit)} locations={visibleLocations} alerts={alerts} roomForWeekly {...(predictSales.weekly ? { weeklySales: predictSales.weekly } : {})} {...(predictSales.byLocation ? { weeklyByLocation: predictSales.byLocation } : {})} />
               {rowCount > limit && (
                 <div>
                   <s-button onClick={() => setLimit((n) => n + ROW_PAGE)}>{`Show more (${rowCount - limit} left)`}</s-button>

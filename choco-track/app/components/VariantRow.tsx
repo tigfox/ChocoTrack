@@ -19,6 +19,8 @@ interface Props {
   readonly alerts: boolean;
   /** Set after Predict Sales: the estimate shown under Total (undefined value means too little history). */
   readonly weekly?: { readonly value: number | undefined };
+  /** Set after Predict Sales when the server sent per-location figures: the estimate for this variant at a location. */
+  readonly weeklyAt?: (locationId: string) => number | undefined;
   readonly onSave: (targets: Targets) => Promise<InventoryResponse>;
   /** Switches this variant off for the report (or back on) and saves it straight away. */
   readonly onUntracked?: (untracked: boolean) => Promise<InventoryResponse>;
@@ -29,7 +31,7 @@ const draftIds = (row: ReportRow, locations: readonly Location[]): readonly stri
   ...new Set([...locations.map((l) => l.id), ...Object.keys(row.variant.targets)]),
 ];
 
-export function VariantRow({ row, productTitle, showProduct, locations, editing, alerts, weekly, onSave, onUntracked }: Props) {
+export function VariantRow({ row, productTitle, showProduct, locations, editing, alerts, weekly, weeklyAt, onSave, onUntracked }: Props) {
   const { variant } = row;
   const ids = draftIds(row, locations);
   const [drafts, setDrafts] = useState<Drafts>(() => targetsToDrafts(variant.targets, ids));
@@ -106,7 +108,7 @@ export function VariantRow({ row, productTitle, showProduct, locations, editing,
       <td className="inv-total">{row.total}{weekly && <div className="inv-weekly" {...(weekly.value === undefined ? { title: "Not enough sales history for an estimate" } : {})}>{formatWeekly(weekly.value)}</div>}</td>
       {locations.map((l) => {
         const cell = row.cells[l.id];
-        if (!editing || !cell) return cell ? <ReportCell key={l.id} cell={cell} alerts={alerts} /> : <td key={l.id} />;
+        if (!editing || !cell) return cell ? <ReportCell key={l.id} cell={cell} alerts={alerts} {...(weeklyAt ? { weekly: { value: weeklyAt(l.id) } } : {})} /> : <td key={l.id} />;
         const draft = drafts[l.id] ?? { min: "", max: "" };
         const error = problem?.locationId === l.id ? problem.message : undefined;
         return (

@@ -8,7 +8,7 @@ import { createDraftTransfer, savePackSizes, savePredictive, saveSetup, saveSimu
 import { resetAllSettings } from '../shopify/resetSettings';
 import { loadForecasts } from '../shopify/loadForecasts';
 import { loadWeeklySales } from '../shopify/loadWeeklySales';
-import type { WeeklySalesMap } from '../domain/weeklySales';
+import type { WeeklySalesByLocation, WeeklySalesMap } from '../domain/weeklySales';
 import { findFlaggedProductIds, loadInventoryReport, loadLevels, loadProducts, loadTransferSettings, type ReportProduct } from '../shopify/trackedCatalog';
 import { parseFlagInput, parsePackSizesInput, parsePredictiveInput, parseResetInput, parseSimulationInput, parseSetupInput, parseSourcesInput, parseTargetsInput, parseTransferInput, parseUntrackedInput } from './inventoryInput';
 import { logError } from './logError';
@@ -40,6 +40,8 @@ export type InventoryResponse =
       readonly forecastNote?: string;
       /** Average units sold a week per variant, after a `loadWeeklySales` request. */
       readonly weeklySales?: WeeklySalesMap;
+      /** The same averages per location, after a `loadWeeklySales` request. */
+      readonly weeklySalesByLocation?: WeeklySalesByLocation;
       /** Why the weekly sales are simulated, may be short, or are missing. */
       readonly weeklySalesNote?: string;
       /** True when orders could not be read at all, after a `loadWeeklySales` request. */
@@ -187,6 +189,7 @@ const weeklySalesIntent = async (client: GraphqlClient): Promise<InventoryRespon
     ok: true,
     message: 'Weekly sales ready.',
     weeklySales: result.weekly,
+    weeklySalesByLocation: result.byLocation,
     ...(result.note ? { weeklySalesNote: result.note } : {}),
     ...(result.failed ? { weeklySalesFailed: true as const } : {}),
   };

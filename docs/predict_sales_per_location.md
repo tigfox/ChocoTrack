@@ -1,6 +1,6 @@
 # Predict Sales per location (plan)
 
-Status: **plan written 2026-12-24; not started, waiting for the owner's go-ahead and answers to the open questions.** Extends [`predict_sales_button.md`](predict_sales_button.md) (built and in use), which shows one weekly figure per item under **Total**.
+Status: **built 2026-12-24 (L1 to L5, branch `feat/predict-sales-per-location`); the owner accepted all the default answers below. Waiting for review, then the dev-app browser run (L6).** Extends [`predict_sales_button.md`](predict_sales_button.md) (built and in use), which shows one weekly figure per item under **Total**.
 
 ## Goal
 
@@ -87,13 +87,21 @@ Same as the Predict Sales button: build and test on the **dev app**, I open the 
 ## Risks and accepted limits
 
 - **Same limits as Predict Sales and Predictive Inventory:** sales are windowed by order creation date but counted when fulfilled; orders reach back about 60 days (lookback stays capped at 8 weeks); a fulfillment or refund with over 50 lines is cut silently; a cut-off read shortens the window and shows a note.
+- **Net returns:** Total nets returns at one location against sales at another; a location's own figure never goes below zero (the rule Suggest transfers uses), so in that rare case the locations can add up to a little more than Total.
 - **Rounding:** each figure is rounded on its own, so a row's location figures may not add up to its Total (three locations at 0.4 each show `<1/wk` three times, while Total shows `≈1/wk`). Accepted; the tooltip says these are averages.
 - **Slow sellers look flat.** At one location a weekly average is often below 1, so many cells will read `<1/wk`. See question 2.
 - **Hidden or unknown locations:** units sold from a location the page does not show count in Total but have no cell of their own, so the visible figures can add up to less than Total. Same behavior as the Total count today.
 - **Visual noise:** four locations x many rows is a lot of small text. Keeping the text small and light is the mitigation; question 1 offers a quieter option.
 - **Cost:** none added; one orders read per press, kept until Refresh.
 
-## Open questions for the owner (defaults in bold; I will build the defaults unless told otherwise)
+## How the build differed from the plan
+
+- `weeklySalesByLocation` returns only locations that sold something; a small tested helper `locationWeekly(weekly, byLocation, variantId, locationId)` turns that into the cell figure (`0` for a location with no sales, `undefined` / `-` when the item has no estimate). The server never needs to know which columns the page shows.
+- A server that sends no per-location data (a version behind) leaves `byLocation` out of the request result and the page shows only the Total line, rather than a `0/wk` in every cell.
+- A **no-target** cell shows the figure only when the location holds stock or sold something, so a place that neither stocks nor sells an item stays quiet.
+- Two existing loader assertions (`toEqual`) gained the new `byLocation` field; no behavior they check changed.
+
+## Open questions for the owner (answered 2026-12-24: the defaults, in bold, were accepted)
 
 1. A location with **no sales** shows **`0/wk`**, as Total does. Alternative: leave it blank to cut down on text, so only locations that sold something show a figure.
 2. Slow movers: keep the existing wording (**`<1/wk`** when under half a unit), or show one decimal below 10 (`≈0.4/wk`) in the location cells only? One decimal would be more useful at a single location but would not match the Total line.

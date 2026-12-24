@@ -146,6 +146,11 @@ describe("the topics asked for", () => {
       expect(markup).toContain(text);
     }
   });
+  it("Predict Sales explains the figure beside each location's count", () => {
+    const markup = page("/docs/predictive-inventory");
+    expect(markup).toContain("to the right of the count");
+    expect(markup).toContain("rounded on its own");
+  });
 });
 
 describe("reviewer feedback (docs/docs_feedback)", () => {
