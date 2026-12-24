@@ -44,6 +44,11 @@ clean_preview() {
 case "${1:-}" in
   check)
     say "OK: dev app $DEV_CLIENT_ID ($CONFIG), store $STORE. Nothing started."
+    if [ "$(git -C "$ROOT" config --get core.hooksPath || true)" = ".githooks" ]; then
+      say "OK: the pre-push checks are on."
+    else
+      say "NOTE: the pre-push checks are off. Turn them on: git config core.hooksPath .githooks"
+    fi
     exit 0
     ;;
   clean)
