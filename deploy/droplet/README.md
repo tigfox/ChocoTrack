@@ -29,7 +29,7 @@ scp deploy/droplet/bootstrap.sh root@<droplet-ip>:
 ssh root@<droplet-ip> 'ADMIN_USER=<you> ADMIN_PUBKEY="$(cat ~/.ssh/id_ed25519.pub)" bash bootstrap.sh'
 ```
 
-This installs Docker, a firewall (SSH, 80, 443 only), fail2ban, automatic security updates (including Docker's packages, with a 04:00 reboot when needed), 1 GB swap, an admin user with your key and passwordless sudo, a `deploy` user (no SSH login; the admin runs `deploy.sh` as it with `sudo -u deploy`), `/opt/chocotrack` and a backup folder. It also **turns off root and password SSH logins** (`/etc/ssh/sshd_config.d/00-hardening.conf`, `AllowUsers <you>`) and blocks containers from the cloud metadata address. Keep the root session open and, from a second terminal, check `ssh <you>@<droplet-ip> sudo -n true` before closing it. From here on, work as the admin user, never as root. It is safe to run again.
+This installs Docker, a firewall (SSH, 80, 443 only), fail2ban, automatic security updates (including Docker's packages, with a 04:00 reboot when needed), 1 GB swap, an admin user with your key and passwordless sudo, a `deploy` user for deployments (its only SSH key is a restricted one installed in step 4), `/opt/chocotrack` and a backup folder. It also **turns off root and password SSH logins** (`/etc/ssh/sshd_config.d/00-hardening.conf`, `AllowUsers <you> deploy`) and blocks containers from the cloud metadata address. Keep the root session open and, from a second terminal, check `ssh <you>@<droplet-ip> sudo -n true` before closing it. From here on, work as the admin user, never as root. It is safe to run again.
 
 If the key has a passphrase, load it first (`ssh-add --apple-use-keychain ~/.ssh/id_ed25519`).
 
@@ -48,18 +48,30 @@ Fill in `APP_DOMAIN`, `SHOPIFY_APP_URL` (`https://<APP_DOMAIN>`), and `SHOPIFY_A
 
 ### 4. Build and first deploy (from your Mac)
 
-One-time on the Mac: install Docker Desktop, run `docker login ghcr.io` with a GitHub token that has **only** `write:packages` (Docker keeps it in the macOS keychain; never put it in the repo), and turn on the checks before every push: `git config core.hooksPath .githooks`. Keep the admin SSH key passphrase-protected and loaded in the keychain: it is the key that can now deploy to production.
+One-time on the Mac:
+
+1. Install Docker Desktop and run `docker login ghcr.io -u <github-user>` with a **classic** personal access token that has **only** `write:packages` (fine-grained tokens do not work for ghcr.io). Docker keeps it in its credential store; never put it in the repo.
+2. Create the deploy key and install its public half on the Droplet. The key is restricted: in the deploy user's `authorized_keys` it carries `restrict,command="/usr/local/lib/chocotrack/deploy-entry.sh"`, so it cannot open a shell, copy files or forward ports; it can only run `deploy <40-hex sha> <sha256 digest>`. `push-stack.sh` (step 3) must have installed `deploy-entry.sh` first.
+
+   ```bash
+   export DROPLET_HOST=<droplet-ip-or-hostname> DROPLET_ADMIN_USER=<you>
+   deploy/setup-deploy-key.sh            # creates ~/.ssh/chocotrack_deploy if missing, then shows what it would change
+   deploy/setup-deploy-key.sh --apply    # installs the public key on the Droplet (uses your admin account once)
+   ```
+
+   In a terminal `ssh-keygen` asks for a passphrase: use one, and load it with `ssh-add --apple-use-keychain ~/.ssh/chocotrack_deploy`. The private key never leaves the Mac. Use a different file with `DROPLET_DEPLOY_KEY=<path>`.
+3. Turn on the checks before every push: `git config core.hooksPath .githooks`.
 
 After a pull request is merged into `main`:
 
 ```bash
 git checkout main && git pull
-export DROPLET_HOST=<droplet-ip-or-hostname> DROPLET_ADMIN_USER=<you>
-deploy/local-deploy.sh --dry-run   # guards and checks only; builds nothing
+export DROPLET_HOST=<droplet-ip-or-hostname>
+deploy/local-deploy.sh --dry-run   # guards, key check and checks only; builds nothing
 deploy/local-deploy.sh
 ```
 
-The script refuses unless you are on `main`, the tree is clean and `HEAD` equals `origin/main`; runs `scripts/check.sh`; builds the `linux/amd64` image and pushes it; prints the commit, image digest and host; and asks `Deploy this to production? [y/N]`. On yes it runs `ssh <you>@<droplet> sudo -u deploy /usr/local/lib/chocotrack/deploy.sh <sha> <digest>`. `deploy.sh` pulls that exact digest, waits for the app's health check, records it in `releases.log`, and rolls back to the previous image if the new one is not healthy. To change the compose file, Caddyfile or scripts on the host, merge the change and run `deploy/droplet/push-stack.sh` yourself. A first build on Apple Silicon is emulated and can take 5-15 minutes; later builds reuse Docker's cache.
+The script refuses unless you are on `main`, the tree is clean and `HEAD` equals `origin/main`, and the deploy key exists with mode 600 or 400; runs `scripts/check.sh`; builds the `linux/amd64` image and pushes it; prints the commit, image digest and host; and asks `Deploy this to production? [y/N]`. On yes it runs `ssh -i <key> deploy@<droplet> "deploy <sha> <digest>"`, which the forced command hands to `deploy.sh`. `deploy.sh` pulls that exact digest, waits for the app's health check, records it in `releases.log`, and rolls back to the previous image if the new one is not healthy. To change the compose file, Caddyfile or scripts on the host, merge the change and run `deploy/droplet/push-stack.sh` yourself. A first build on Apple Silicon is emulated and can take a few minutes; later builds reuse Docker's cache.
 
 The first image push creates a package under your GitHub profile: open its settings and set visibility to **Public** so the Droplet can pull it without credentials (the image contains no secrets; configuration comes from `.env`). Run the deploy again if the first pull was denied.
 
@@ -83,7 +95,7 @@ If you change the hostname later: update `APP_DOMAIN` and `SHOPIFY_APP_URL` in `
 | Task | Command (on the Droplet, in `/opt/chocotrack`) |
 |---|---|
 | Deploy | from your Mac, after merging: `deploy/local-deploy.sh` (see step 4) |
-| Roll back | `sudo -u deploy /usr/local/lib/chocotrack/deploy.sh <older-commit-sha>` (looks the digest up in `releases.log`) |
+| Roll back | as the admin: `sudo -u deploy /usr/local/lib/chocotrack/deploy.sh <older-commit-sha>` (looks the digest up in `releases.log`) |
 | Logs | `sudo docker compose logs -f app` (or `caddy`) |
 | Status | `sudo docker compose ps`; the running image is `IMAGE_REF` in `.env`, its git sha `DEPLOYED_SHA` |
 | Restart | `sudo docker compose restart app` |
@@ -108,8 +120,9 @@ Security updates install automatically. For kernel updates, reboot occasionally 
 
 ## Security notes
 
-- Only ports 22, 80 and 443 are open. SSH is key-only and root login is off. The `deploy` user is in the `docker` group, which is **root-equivalent**; it has no SSH login and no key, and is reached only by the admin account through `sudo -u deploy`.
-- **Production is deployed from the admin's Mac.** There is no CI key and no GitHub secret for the host. The admin SSH key (passphrase-protected, in the keychain) can reach the host and can deploy; the ghcr token on the Mac should carry only `write:packages`. `local-deploy.sh` deploys only a clean `main` equal to `origin/main`, and the `main` branch ruleset (required review, CODEOWNERS) is the human gate on what that is. The scripts that run as `deploy` are root-owned in `/usr/local/lib/chocotrack`, and the compose file and Caddyfile are root-owned too. A merged change to `main` can still ship hostile *application* code, so keep the ruleset and CODEOWNERS. The git pre-push hook can be skipped with `--no-verify`; the deploy script runs the checks again.
+- Only ports 22, 80 and 443 are open. SSH is key-only and root login is off; `AllowUsers` lists the admin and `deploy`. The `deploy` user is in the `docker` group, which is **root-equivalent**, so its only key is restricted (below).
+- **The deploy key is restricted.** In `/home/deploy/.ssh/authorized_keys` it carries `restrict,command="/usr/local/lib/chocotrack/deploy-entry.sh"`: no shell, no file copy, no forwarding; it can only run `deploy <40-hex sha> <sha256 digest>` of this repo's image. The scripts it reaches, the compose file and the Caddyfile are root-owned, so a stolen key can deploy an image to the hardened container but cannot change the host. Keep the key's passphrase in the macOS keychain, and the ghcr token scoped to `write:packages`. To retire a lost key, delete its line from that file. Rollbacks to an older release use the admin account, not this key.
+- **Production is deployed from your Mac, with no CI and no GitHub secret for the host.** `local-deploy.sh` deploys only a clean `main` equal to `origin/main`, and the `main` ruleset (required review, CODEOWNERS) is the human gate on what that is. A merged change to `main` can still ship hostile *application* code, so keep the ruleset and CODEOWNERS. The git pre-push hook can be skipped with `--no-verify`; the deploy script runs the checks again.
 - Images are pulled by digest (`IMAGE_REF` in `.env`, Caddy and the Node base image pinned in the compose file and Dockerfile; Dependabot bumps them), so a re-pushed registry tag cannot change what runs.
 - Never add a `ports:` entry for the app: Docker publishes ports through iptables and bypasses the ufw rules. A systemd unit (`block-metadata.service`) stops containers reaching the cloud metadata service.
 - Both containers run with a read-only filesystem, no capabilities (Caddy keeps only `NET_BIND_SERVICE`) and `no-new-privileges`. `/app` in the image is root-owned.

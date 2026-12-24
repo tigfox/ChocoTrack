@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Deploys one pinned image. Installed root-owned at /usr/local/lib/chocotrack/deploy.sh and run as the
-# deploy user by the admin account (deploy/local-deploy.sh runs: ssh <admin>@<host> sudo -u deploy deploy.sh <sha> <digest>).
-# Never writable by deploy.
+# deploy user, normally through deploy-entry.sh (the forced command of the deploy key that deploy/local-deploy.sh
+# uses). The admin can also run it directly with sudo -u deploy. Never writable by deploy.
 #
 #   deploy.sh <git-sha> <sha256:image-digest>   deploy that exact image (local-deploy.sh does this)
 #   deploy.sh <git-sha>                         roll back to a sha deployed before (digest from releases.log)
