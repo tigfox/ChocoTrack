@@ -10,7 +10,6 @@ A Shopify embedded admin app with two parts. Shopify holds all records; the app 
 | `choco-track/` | The Shopify app (React Router, TypeScript, Polaris web components, Prisma for sessions) |
 | `deploy/droplet/` | The production stack (Docker Compose, Caddy, scripts) and its runbook |
 | `dropaudit.sh` | Read-only security audit of the Droplet |
-| `mockup/` | The clickable mockup used for store-team feedback (Vite + Docker, fake data). **Frozen** - kept for reference only |
 
 ## Run the app (development)
 
@@ -56,14 +55,6 @@ LIVE_STORE=<store>.myshopify.com npm run test:live  # real queries + an assemble
 Turn on the pre-push hook once per clone: `git config core.hooksPath .githooks` (`./start.sh check` says whether it is on). The shell scripts have their own tests: `scripts/tests/shell-scripts.test.sh`.
 
 The unit tests use a fake GraphQL client. The live test needs the `shopify store auth` step above.
-
-## Mockup (frozen)
-
-Approved by the store team and no longer maintained. To look at it:
-
-```bash
-cd mockup && docker compose up --build   # http://localhost:8080
-```
 
 ## Deploy
 

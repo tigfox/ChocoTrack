@@ -73,7 +73,7 @@ Scope change (2026-12-23): the server is **not** being rebuilt. Production stays
 - Changing the Shopify app config, scopes or webhooks (hostname unchanged).
 - Moving to PostgreSQL or a managed platform ("Moving on" in the Droplet README).
 - Rebuilding or replacing the server.
-- The frozen `mockup/`.
+- The frozen `mockup/` (deleted later, 2026-12-23).
 
 ## Update (2026-12-24): deploy as the `deploy` user
 

@@ -1,9 +1,0 @@
-node_modules
-dist
-coverage
-.git
-*.log
-.DS_Store
-test-results
-playwright-report
-e2e

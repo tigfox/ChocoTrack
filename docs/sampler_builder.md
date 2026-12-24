@@ -108,7 +108,7 @@ Cloud Run, App Runner and App Platform are the lowest-effort options for a low-t
 
 ## Phases (TDD, 80%+ coverage)
 
-### Phase 0 - Clickable mockup for store-team feedback  *(built and signed off by the store team; 5-pack added from their feedback)*
+### Phase 0 - Clickable mockup for store-team feedback  *(built and signed off by the store team; 5-pack added from their feedback; the `mockup/` folder was deleted on 2026-12-23, see git history before that date)*
 
 A standalone React + Vite + TypeScript app in `/mockup`, using real Polaris web components (`s-*` elements from Shopify's CDN, typed with `@shopify/polaris-types`) in React 19, fake data and no backend, served by nginx in Docker on this laptop (`docker compose up --build`, http://localhost:8080).
 
