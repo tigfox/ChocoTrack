@@ -81,5 +81,6 @@ The first local deploy used the admin account (`sudo -u deploy`). It now uses th
 
 - `deploy/setup-deploy-key.sh` creates `~/.ssh/chocotrack_deploy` (ed25519; passphrase asked in a terminal) and installs the public half through `deploy/droplet/install-deploy-key.sh`, which adds `restrict,command="/usr/local/lib/chocotrack/deploy-entry.sh"` to the deploy user's `authorized_keys` and adds `deploy` to `AllowUsers` (`sshd -t` before reload, backups as `*.pre-deploy-key`). Dry run by default; `--apply` changes things.
 - `deploy-entry.sh` is the forced command (the old `ci-entry.sh` under a new name): it accepts only `deploy <40-hex sha> <sha256 digest>`. `push-stack.sh` installs it.
+- **Update 2026-12-23 (#55):** the host can be given as `--host <address>`; `DROPLET_HOST` still works and `--host` wins. Example: `deploy/local-deploy.sh --host <ip> --dry-run`.
 - `local-deploy.sh` needs only `DROPLET_HOST` (and optionally `DROPLET_DEPLOY_KEY`), checks the key file is mode 600/400, and runs `ssh -i <key> deploy@<host> "deploy <sha> <digest>"`.
 - `retire-ci.sh` is removed: it had been run once, and re-running it would undo this.

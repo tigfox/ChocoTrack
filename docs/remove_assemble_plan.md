@@ -1,6 +1,6 @@
 # Plan: remove Assemble, Disassemble and the Sampler Kits settings section
 
-Status: **done in PR #54 (2026-12-23), awaiting review.** The mockup was removed separately in #53. Notes on how the work differed from the plan are at the end.
+Status: **done: PR #54 merged and deployed 2026-12-23 (commit `6f20e26`, healthy); browser tests 18 of 18 on the dev app and on production, no browser errors.** The mockup was removed separately in #53. Notes on how the work differed from the plan are at the end.
 
 ## Goal
 
