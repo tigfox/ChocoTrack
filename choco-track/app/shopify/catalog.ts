@@ -1,27 +1,14 @@
-import { parseKitSize } from '../domain/kitSize';
 import { humanizeFlavor, isFlavorSlug } from '../lib/flavorName';
 import type { Collection, StockMap, Variant } from '../domain/types';
 import type { GraphqlClient } from './client';
 
-/** Namespace/key of the VARIANT metafield that marks a variant as a sampler kit and holds its size. */
-export const KIT_SIZE_METAFIELD = { namespace: 'choco_track', key: 'kit_size' } as const;
-
 /** Optional variant metafield: the name to show for a flavor (set by the importer; staff can edit it in Shopify). */
 export const DISPLAY_NAME_METAFIELD = { namespace: 'choco_track', key: 'display_name' } as const;
-
-/** Optional kit setting on the variant: the collection (category) the mix picker starts on. */
-export const CATEGORY_METAFIELD = { namespace: 'choco_track', key: 'category' } as const;
-
 
 /** A domain Variant plus the id Shopify needs for inventory calls. */
 export interface CatalogVariant extends Variant {
   readonly inventoryItemId: string;
 }
-
-/** The kit settings, read from the variant (a product such as "Mini Bars (Assorted)" can hold kits of different sizes). */
-export const KIT_VARIANT_FIELDS = `
-  kitSize: metafield(namespace: "${KIT_SIZE_METAFIELD.namespace}", key: "${KIT_SIZE_METAFIELD.key}") { value }
-  category: metafield(namespace: "${CATEGORY_METAFIELD.namespace}", key: "${CATEGORY_METAFIELD.key}") { value }`;
 
 /** Stock rides along with every variant read, so no second round trip is needed. */
 const INVENTORY_ITEM = `inventoryItem {
@@ -36,7 +23,6 @@ const VARIANT_FIELDS = `
   barcode
   image { url }
   displayName: metafield(namespace: "${DISPLAY_NAME_METAFIELD.namespace}", key: "${DISPLAY_NAME_METAFIELD.key}") { value }
-  ${KIT_VARIANT_FIELDS}
   ${INVENTORY_ITEM}
   product {
     title
@@ -51,12 +37,6 @@ const SEARCH_QUERY = `#graphql
   }
 `;
 
-const BY_ID_QUERY = `#graphql
-  query VariantsById($ids: [ID!]!) {
-    nodes(ids: $ids) { ... on ProductVariant { ${VARIANT_FIELDS} } }
-  }
-`;
-
 const COLLECTIONS_QUERY = `#graphql
   query Collections { collections(first: 100) { nodes { id title } } }
 `;
@@ -67,13 +47,10 @@ export interface VariantNode {
   readonly sku: string | null;
   readonly barcode: string | null;
   readonly image: { readonly url: string } | null;
-  /** Kit settings from the variant's metafields; absent or null for an ordinary variant. */
   readonly displayName?: { readonly value: string } | null;
-  readonly kitSize?: { readonly value: string } | null;
-  readonly category?: { readonly value: string } | null;
   readonly inventoryItem: {
     readonly id: string;
-    /** Absent when the node was fetched without stock (for example right after creating a kit). */
+    /** Absent when the node was fetched without stock (for example right after creating a product). */
     readonly inventoryLevels?: {
       readonly nodes: ReadonlyArray<{
         readonly location: { readonly id: string };
@@ -133,8 +110,6 @@ export const variantNames = (v: {
 
 export const toCatalogVariant = (node: VariantNode): CatalogVariant => {
   const imageUrl = node.image?.url ?? node.product.featuredMedia?.preview?.image?.url;
-  const kitSize = parseKitSize(node.kitSize?.value);
-  const categoryId = node.category?.value;
   return {
     id: node.id,
     inventoryItemId: node.inventoryItem.id,
@@ -143,8 +118,6 @@ export const toCatalogVariant = (node: VariantNode): CatalogVariant => {
     barcode: node.barcode ?? '',
     collectionIds: node.product.collections.nodes.map((c) => c.id),
     ...(imageUrl ? { imageUrl } : {}),
-    ...(kitSize ? { kitSize } : {}),
-    ...(categoryId ? { categoryId } : {}),
   };
 };
 
@@ -187,52 +160,7 @@ export const searchVariants = async (
   return toResult(data.productVariants.nodes);
 };
 
-/** Tag on every kit product; the kit-size metafield holds the size. */
-export const KIT_TAG = 'choco-track-kit';
-
-/** Kept at 10: the query also reads stock levels per variant, and 50 variants would exceed Shopify's query cost limit. */
-const KIT_VARIANTS_PER_PRODUCT = 10;
-
-const KITS_QUERY = `#graphql
-  query Kits {
-    products(first: 50, query: "tag:${KIT_TAG}") {
-      nodes {
-        title
-        featuredMedia { preview { image { url } } }
-        collections(first: 25) { nodes { id } }
-        variants(first: ${KIT_VARIANTS_PER_PRODUCT}) {
-          nodes { id title sku barcode image { url } ${KIT_VARIANT_FIELDS} ${INVENTORY_ITEM} }
-        }
-      }
-    }
-  }
-`;
-
-type KitProductNode = VariantNode['product'] & {
-  readonly variants: { readonly nodes: ReadonlyArray<Omit<VariantNode, 'product'>> };
-};
-
-export const listKits = async (client: GraphqlClient): Promise<CatalogResult> => {
-  const data = await client<{ products: { nodes: readonly KitProductNode[] } }>(KITS_QUERY);
-  const all = toResult(data.products.nodes.flatMap(({ variants, ...product }) => variants.nodes.map((v) => ({ ...v, product }))));
-  const variants = all.variants.filter((v) => v.kitSize !== undefined);
-  const stock: StockMap = Object.fromEntries(
-    variants.flatMap((v): [string, Readonly<Record<string, number>>][] => {
-      const levels = all.stock[v.id];
-      return levels ? [[v.id, levels]] : [];
-    }),
-  );
-  return { variants, stock };
-};
-
 export const listCollections = async (client: GraphqlClient): Promise<readonly Collection[]> => {
   const data = await client<{ collections: { nodes: ReadonlyArray<{ id: string; title: string }> } }>(COLLECTIONS_QUERY);
   return data.collections.nodes.map(({ id, title }) => ({ id, title }));
-};
-
-/** Looks variants up by id (the server never trusts inventory item ids or kit sizes sent by the browser). */
-export const getVariants = async (client: GraphqlClient, ids: readonly string[]): Promise<CatalogResult> => {
-  if (ids.length === 0) return { variants: [], stock: {} };
-  const data = await client<{ nodes: ReadonlyArray<VariantNode | null> }>(BY_ID_QUERY, { ids });
-  return toResult(data.nodes.filter((n): n is VariantNode => n !== null && n.inventoryItem !== undefined));
 };

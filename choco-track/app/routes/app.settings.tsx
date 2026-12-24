@@ -1,7 +1,7 @@
 import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
 import { useLoaderData, useRevalidator } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
-import { KitSettingsView } from "../components/KitSettingsView";
+import { SettingsView } from "../components/SettingsView";
 import { fromAdmin } from "../shopify/client";
 import { DEFAULT_PACK_SIZES } from "../domain/packSizes";
 import { DEFAULT_PREDICTIVE } from "../domain/predictive";
@@ -29,7 +29,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 export default function Settings() {
   const { sourceIds, packSizes, predictive, labels, simulation, ...workspace } = useLoaderData<typeof loader>();
   const { revalidate } = useRevalidator();
-  return <KitSettingsView workspace={workspace} sourceIds={sourceIds} packSizes={packSizes} predictive={predictive} labels={labels} {...(simulation ? { simulation } : {})} onSettingsReset={() => revalidate()} />;
+  return <SettingsView workspace={workspace} sourceIds={sourceIds} packSizes={packSizes} predictive={predictive} labels={labels} {...(simulation ? { simulation } : {})} onSettingsReset={() => revalidate()} />;
 }
 
 export const headers: HeadersFunction = (headersArgs) => boundary.headers(headersArgs);

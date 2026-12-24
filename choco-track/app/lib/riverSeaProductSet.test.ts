@@ -44,19 +44,12 @@ describe('buildProductSetInput', () => {
     const out = buildProductSetInput({ ...product, variants: [untracked] }, ctx);
     expect((out.variants[0] as { inventoryItem: { tracked: boolean } }).inventoryItem.tracked).toBe(true);
   });
-  it('marks a kit variant: tags the product and writes the size on the variant', () => {
-    const out = buildProductSetInput(product, { ...ctx, kitSizeFor: () => 12 });
-    expect(out.tags).toEqual(['Bars', 'choco-track-kit']);
-    expect((out.variants[0] as { metafields: unknown[] }).metafields).toEqual([{ namespace: 'choco_track', key: 'kit_size', type: 'number_integer', value: '12' }]);
-  });
-  it('writes the display name on the variant, next to any kit size', () => {
+  it('writes the display name on the variant', () => {
     const named = buildProductSetInput(product, { ...ctx, displayNameFor: () => 'Organic Milk Chocolate' });
     expect((named.variants[0] as { metafields: unknown[] }).metafields).toEqual([{ namespace: 'choco_track', key: 'display_name', type: 'single_line_text_field', value: 'Organic Milk Chocolate' }]);
-    const both = buildProductSetInput(product, { ...ctx, kitSizeFor: () => 12, displayNameFor: () => 'X' });
-    expect((both.variants[0] as { metafields: { key: string }[] }).metafields.map((m) => m.key)).toEqual(['kit_size', 'display_name']);
   });
-  it('adds nothing kit-related when no variant is a kit', () => {
-    const out = buildProductSetInput(product, { ...ctx, kitSizeFor: () => undefined });
+  it('adds no metafields and keeps the tags when there is no display name', () => {
+    const out = buildProductSetInput(product, ctx);
     expect(out.tags).toEqual(['Bars']);
     expect(out.variants[0]).not.toHaveProperty('metafields');
   });

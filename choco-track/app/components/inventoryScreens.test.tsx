@@ -6,7 +6,7 @@ import { buildReportGroups } from "../lib/reportRows";
 import type { ReportProduct, ReportVariant } from "../shopify/trackedCatalog";
 import { InventoryTable } from "./InventoryTable";
 import { CreatedTransferLinks } from "./CreatedTransferLinks";
-import { KitSettingsView } from "./KitSettingsView";
+import { SettingsView } from "./SettingsView";
 import { PackSizeCard } from "./PackSizeCard";
 import { SourceLocationsCard } from "./SourceLocationsCard";
 import { SuggestedTransfersModal } from "./SuggestedTransfersModal";
@@ -378,31 +378,17 @@ describe("PackSizeCard", () => {
   });
 });
 
-vi.mock("../hooks/useSettingsAction", () => ({ useSettingsAction: () => ({ busy: false, response: undefined, submit: () => Promise.resolve() }) }));
-
-describe("KitSettingsView", () => {
-  const kit = (id: string, title: string, kitSize: number) => ({ id, title, sku: `S${kitSize}`, kitSize, inventoryItemId: `i${id}`, productId: "p", price: "1.00" }) as never;
-  const workspace = { locations, collections: [], kits: [kit("a", "Sampler 6", 6), kit("b", "Sampler 8", 8)], stock: {} };
-  const html = renderToStaticMarkup(<KitSettingsView workspace={workspace} sourceIds={[]} packSizes={{ defaultSize: 1, groups: [] }} predictive={DEFAULT_PREDICTIVE} labels={{}} />);
-  it("folds every kit behind one closed Sampler Kits section", () => {
-    expect(html).toContain(">Sampler Kits</summary>");
-    expect(html.match(/>Sampler Kits<\/summary>/g)).toHaveLength(1);
-    expect(html).toContain('heading="Sampler 6"');
-    expect(html).toContain('heading="Sampler 8"');
-    expect(html.indexOf("Sampler Kits</summary>")).toBeLessThan(html.indexOf('heading="Sampler 6"'));
-    expect(html.indexOf('heading="Sampler 8"')).toBeLessThan(html.indexOf("Transfer sources"));
-  });
-  it("titles the page ChocoTrack Settings and keeps Create a new kit inside the Sampler Kits section, not in the page header", () => {
+describe("SettingsView", () => {
+  const workspace = { locations, collections: [] };
+  const html = renderToStaticMarkup(<SettingsView workspace={workspace} sourceIds={[]} packSizes={{ defaultSize: 1, groups: [] }} predictive={DEFAULT_PREDICTIVE} labels={{}} />);
+  it("titles the page ChocoTrack Settings and has no sampler kit section", () => {
     expect(html).toContain('heading="ChocoTrack Settings"');
-    expect(html).not.toContain("Kit settings");
-    expect(html.slice(0, html.indexOf(">Sampler Kits</summary>"))).not.toContain("Create a new kit");
-    const button = html.indexOf(">Create a new kit</s-button>");
-    expect(button).toBeGreaterThan(html.indexOf(">Sampler Kits</summary>"));
-    expect(button).toBeLessThan(html.indexOf("Transfer sources"));
+    expect(html).not.toContain("Sampler Kits");
+    expect(html).not.toContain("Create a new kit");
+    expect(html).not.toContain("Use an existing product as a kit");
   });
-  it("puts transfer sources, pack sizes, Predictive Inventory and the reset card together under one Inventory heading", () => {
+  it("puts tracked products, transfer sources, pack sizes, Predictive Inventory and the reset card together under one Inventory heading", () => {
     const at = (text: string) => html.indexOf(text);
-    expect(at("<s-heading>Inventory</s-heading>")).toBeGreaterThan(at(">Sampler Kits</summary>"));
     const order = ["<s-heading>Inventory</s-heading>", ">Tracked products</summary>", ">Transfer sources</summary>", ">Pack Size</summary>", ">Predictive Inventory</summary>", ">Setup guide and reset</summary>"].map(at);
     expect(order.every((n) => n > -1)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
@@ -410,21 +396,10 @@ describe("KitSettingsView", () => {
   it("offers Simulate sales only when the server allows it", () => {
     expect(html).not.toContain("Simulate sales");
     const dev = renderToStaticMarkup(
-      <KitSettingsView workspace={workspace} sourceIds={[]} packSizes={{ defaultSize: 1, groups: [] }} predictive={DEFAULT_PREDICTIVE} labels={{}} simulation={DEFAULT_SIMULATION} />,
+      <SettingsView workspace={workspace} sourceIds={[]} packSizes={{ defaultSize: 1, groups: [] }} predictive={DEFAULT_PREDICTIVE} labels={{}} simulation={DEFAULT_SIMULATION} />,
     );
     expect(dev).toContain(">Simulate sales (dev app only)</summary>");
     expect(dev.indexOf(">Predictive Inventory</summary>")).toBeLessThan(dev.indexOf("Simulate sales (dev app only)"));
     expect(dev.indexOf("Simulate sales (dev app only)")).toBeLessThan(dev.indexOf(">Setup guide and reset</summary>"));
-  });
-  it("opens the section with a warning when there are no kits, so the button is in reach", () => {
-    const empty = renderToStaticMarkup(<KitSettingsView workspace={{ ...workspace, kits: [] }} sourceIds={[]} packSizes={{ defaultSize: 1, groups: [] }} predictive={DEFAULT_PREDICTIVE} labels={{}} />);
-    expect(empty).toMatch(/<details[^>]* open/);
-    expect(empty).toContain("No kits yet");
-    expect(empty).toContain(">Create a new kit</s-button>");
-  });
-  it("lets the kit size be typed as a number instead of picked from a list", () => {
-    expect(html).toContain('label="Kit size"');
-    expect(html).toContain('value="8"');
-    expect(html).not.toContain("mini bars</s-option>");
   });
 });

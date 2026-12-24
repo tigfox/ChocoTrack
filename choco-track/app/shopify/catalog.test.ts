@@ -1,4 +1,4 @@
-import { buildSearchQuery, getVariants, listCollections, listKits, searchVariants, toCatalogVariant, type VariantNode } from './catalog';
+import { buildSearchQuery, listCollections, searchVariants, toCatalogVariant, type VariantNode } from './catalog';
 import { fakeClient } from './fakeClient';
 
 const node = (over: Partial<VariantNode> = {}, product: Partial<VariantNode['product']> = {}): VariantNode => ({
@@ -64,17 +64,6 @@ describe('toCatalogVariant', () => {
   it('defaults missing sku and barcode to empty strings', () => {
     const v = toCatalogVariant(node({ sku: null, barcode: null }));
     expect([v.sku, v.barcode]).toEqual(['', '']);
-  });
-  it('reads the kit category (a collection id) when set', () => {
-    expect(toCatalogVariant(node({ category: { value: 'gid://shopify/Collection/5' } })).categoryId).toBe('gid://shopify/Collection/5');
-    expect(toCatalogVariant(node({ category: null })).categoryId).toBeUndefined();
-    expect(toCatalogVariant(node()).categoryId).toBeUndefined();
-  });
-  it('reads the kit size only when valid', () => {
-    expect(toCatalogVariant(node({ kitSize: { value: '5' } })).kitSize).toBe(5);
-    expect(toCatalogVariant(node({ kitSize: { value: '7' } })).kitSize).toBe(7);
-    expect(toCatalogVariant(node({ kitSize: { value: '49' } })).kitSize).toBeUndefined();
-    expect(toCatalogVariant(node({ kitSize: { value: 'x' } })).kitSize).toBeUndefined();
   });
 });
 
@@ -144,71 +133,8 @@ describe('stock extraction', () => {
   });
 });
 
-describe('listKits', () => {
-  const kitVariant = (id: string, sku: string, size: string | null, title = 'Default Title') => {
-    const full = node({ id, sku, title, kitSize: size === null ? null : { value: size } });
-    return Object.fromEntries(Object.entries(full).filter(([key]) => key !== 'product'));
-  };
-  const { product: p } = node();
-
-  it('returns only variants with a valid kit size', async () => {
-    const client = fakeClient({
-      products: {
-        nodes: [
-          { ...p, title: 'Sampler Kit - 6 Pack', variants: { nodes: [kitVariant('k', 'SMP-6', '6')] } },
-          { ...p, title: 'Not a kit', variants: { nodes: [kitVariant('n', 'NOPE', null)] } },
-        ],
-      },
-    });
-    const { variants: kits, stock } = await listKits(client);
-    expect(kits.map((k) => [k.sku, k.kitSize, k.title])).toEqual([['SMP-6', 6, 'Sampler Kit - 6 Pack']]);
-    expect(stock).toEqual({ k: { L1: 7 } });
-    expect(client.calls[0]?.query).toContain('inventoryLevels');
-  });
-  it('gives each variant of one product its own size, skipping variants that are not kits', async () => {
-    const client = fakeClient({
-      products: {
-        nodes: [
-          {
-            ...p,
-            title: 'Mini Bars (Assorted)',
-            variants: {
-              nodes: [kitVariant('a', 'A', '4', 'Mix'), kitVariant('b', 'B', '12', 'Dozen'), kitVariant('c', 'C', null, 'Single')],
-            },
-          },
-        ],
-      },
-    });
-    const { variants: kits } = await listKits(client);
-    expect(kits.map((k) => [k.sku, k.kitSize, k.title])).toEqual([
-      ['A', 4, 'Mini Bars (Assorted) - Mix'],
-      ['B', 12, 'Mini Bars (Assorted) - Dozen'],
-    ]);
-  });
-  it('asks for the size and category on the variant, not the product', async () => {
-    const client = fakeClient({ products: { nodes: [] } });
-    await listKits(client);
-    const query = client.calls[0]?.query ?? '';
-    expect(query).toMatch(/variants\(first: \d+\) \{[\s\S]*kitSize: metafield/);
-  });
-});
-
 it('listCollections maps id and title', async () => {
   const client = fakeClient({ collections: { nodes: [{ id: 'c1', title: 'Dark', extra: 1 }] } });
   await expect(listCollections(client)).resolves.toEqual([{ id: 'c1', title: 'Dark' }]);
 });
 
-describe('getVariants', () => {
-  it('looks up variants by id, skipping missing ones', async () => {
-    const client = fakeClient({ nodes: [node(), null, {}] });
-    const found = await getVariants(client, ['a', 'b', 'c']);
-    expect(found.variants.map((v) => v.sku)).toEqual(['MINI-RUM']);
-    expect(found.stock).toEqual({ 'gid://shopify/ProductVariant/1': { L1: 7 } });
-    expect(client.calls[0]?.variables).toEqual({ ids: ['a', 'b', 'c'] });
-  });
-  it('makes no call for an empty list', async () => {
-    const client = fakeClient();
-    await expect(getVariants(client, [])).resolves.toEqual({ variants: [], stock: {} });
-    expect(client.calls).toHaveLength(0);
-  });
-});
